@@ -328,6 +328,8 @@ case "${COMMAND}" in
     BORG=(
       compact
       --show-rc
+      --verbose
+      --progress
       )
     ;;
   create)
