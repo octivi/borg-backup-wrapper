@@ -13,9 +13,12 @@ test_delete_archive() {
   "${borg[@]}" create ::B source
   run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" delete --dry-run --list A
   assert_status 0
-  assert_equal "$("${borg[@]}" list --short)" $'A\nB'
+  local archives
+  archives="$("${borg[@]}" list --short)"
+  assert_equal "${archives}" $'A\nB'
   run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" delete ::A
   assert_status 0
-  assert_equal "$("${borg[@]}" list --short)" B
+  archives="$("${borg[@]}" list --short)"
+  assert_equal "${archives}" B
 }
 run_test test_delete_archive

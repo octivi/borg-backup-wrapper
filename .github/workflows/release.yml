@@ -3,14 +3,14 @@
 # SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
 # SPDX-License-Identifier: MIT
 #
-# This file is part of the configuration created by Octivi's DevOps team.
-# Details at https://octivi.com/devops
+# Part of BorgBackup Wrapper (https://github.com/octivi/borg-backup-wrapper)
+# Maintained by Octivi's DevOps team (https://octivi.com/devops)
 name: Release
 
-on:
+'on':
   push:
     tags:
-      - "v*.*.*"
+      - v*.*.*
 
 permissions:
   contents: write

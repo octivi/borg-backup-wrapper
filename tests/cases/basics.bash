@@ -20,7 +20,9 @@ test_cycle_status() {
   assert_equal "${ARGS[0]}" create
   mock_args 2
   assert_equal "${ARGS[0]}" prune
-  assert_equal "$(wc -l < "${TEST_DIR}/calls/order")" 2
+  local call_count
+  call_count="$(wc -l < "${TEST_DIR}/calls/order")"
+  assert_equal "${call_count}" 2
 }
 
 run_test test_help

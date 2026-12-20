@@ -26,6 +26,8 @@ IFS=$'\n\t'
 ################################################################################
 # <<< OBB:END
 
+: "${MOCK_CALLS:?Missing mock call directory}"
+
 if [[ ${1:-} == --version ]]; then
   printf '%s\n' "${MOCK_VERSION:-borg 1.4.5}"
   printf 'version\n' >> "${MOCK_CALLS}/versions"

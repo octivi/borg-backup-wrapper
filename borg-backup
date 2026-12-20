@@ -112,7 +112,7 @@ function get_key() (
     echo "You will need both BORG_KEY and BORG_PASSPHRASE to access this repo! Store both at safe place(s)."
   } >> "${key_tmpdir}/info"
 
-  if [[ $# == 1 && $ret -eq 0 ]]; then
+  if [[ $# == 1 && ${ret} -eq 0 ]]; then
     mv "${key_tmpdir}/info" "${1}"
   else
     cat "${key_tmpdir}/info"
@@ -132,7 +132,7 @@ function archive_target() {
 
 function main() {
 while getopts :c:h opt; do
-  case $opt in
+  case "${opt}" in
     c)
       BORG_CONFIG_FILE="${OPTARG}"
       ;;
@@ -157,7 +157,7 @@ COMMAND="$1"
 shift
 
 # Requirements
-require_command borg || die 2 "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
+type -P borg > /dev/null || die 2 "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
 
 BORG_CONFIG_FILE="${BORG_CONFIG_FILE:-/etc/borg-backup.conf}"
 # Config file should be available on remote, destination system, not where shellcheck is executed.
@@ -218,6 +218,7 @@ if [[ "${COMMAND}" == "create+prune" || "${COMMAND}" == "create+prune+check" || 
         RET=$?
       fi
       ;;
+    *) die 2 "Unknown command bundle" ;;
   esac
   die "${RET}"
 fi
@@ -381,7 +382,7 @@ case "${COMMAND}" in
         -*) die 2 "Unsupported delete option" ;;
         *)
           [[ -z ${target} ]] || die 2 "Delete requires exactly one archive"
-          target="$(archive_target "${arg}")" || die 2
+          target="$(set -e; archive_target "${arg}")"
           ;;
       esac
     done
@@ -457,9 +458,14 @@ esac
 
 if [[ ${#BORG[@]} -ne 0 ]]; then
   BORG+=("$@")
+  # The logging process is waited for after closing its input.
+  # shellcheck disable=SC2312
   {
-    print "Start: $(date)"
-    print "Borg version: $(borg --version </dev/null)"
+    local start_time end_time borg_version
+    start_time="$(date)"
+    borg_version="$(borg --version </dev/null)" || true
+    print "Start: ${start_time}"
+    print "Borg version: ${borg_version}"
     print "Environment:"
     set | grep ^BORG_ | grep -v ^BORG_PASSPHRASE | while read -r v; do print "  ${v}"; done
     print "  BORG_PASSPHRASE=**PROTECTED**"
@@ -469,15 +475,19 @@ if [[ ${#BORG[@]} -ne 0 ]]; then
     else
       RET=$?
     fi
-    print "End: $(date)"
-    print "Exit code: $RET"
+    end_time="$(date)"
+    print "End: ${end_time}"
+    print "Exit code: ${RET}"
   } &> >(tee "${BORG_LOG}")
+  wait "$!" || true
 else
   case "${COMMAND}" in
     get-key)
       get_key "$@"
       RET=0
+
       ;;
+    *) die 2 "Unknown command" ;;
   esac
 fi
 

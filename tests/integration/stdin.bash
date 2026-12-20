@@ -11,9 +11,13 @@ test_create_stdin() {
   for suffix in no-lf lf; do
     printf 'stream-marker\0\377' > "${TEST_DIR}/data"
     if [[ ${suffix} == lf ]]; then printf '\n' >> "${TEST_DIR}/data"; fi
-    cat "${TEST_DIR}/data" | run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" create -
+    local ending=''
+    if [[ ${suffix} == lf ]]; then ending=$'\n'; fi
+    printf 'stream-marker\0\377%s' "${ending}" | \
+      "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" create - > "${TEST_DIR}/stdout" 2> "${TEST_DIR}/stderr"
     local archive
-    archive="$("${borg[@]}" list --short | tail -n 1)"
+    archive="$("${borg[@]}" list --short)"
+    archive="${archive##*$'\n'}"
     "${borg[@]}" extract --stdout "::${archive}" > "${TEST_DIR}/restored"
     cmp "${TEST_DIR}/data" "${TEST_DIR}/restored"
     assert_not_contains "${TEST_DIR}/stdout" stream-marker
