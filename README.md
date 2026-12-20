@@ -27,6 +27,18 @@ mise exec -- borg --version
 
 The installed wrapper uses `borg` from `PATH` and has no runtime dependency on mise.
 
+Run the same checks as GitHub Actions before committing changes:
+
+```bash
+mise exec -- ./tests/test_shell
+mise exec -- ./tests/test_yaml
+mise exec -- ./tests/run
+```
+
+The full functional suite requires Borg and runs integration tests in private temporary local
+repositories. For mock-based tests alone, use `mise exec -- ./tests/run --unit`. CI runs the full
+suite for branch pushes, pull requests and release workflows.
+
 ## Install
 
 These installation examples download the published release. The remaining

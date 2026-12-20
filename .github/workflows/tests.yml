@@ -5,24 +5,53 @@
 #
 # Part of BorgBackup Wrapper (https://github.com/octivi/borg-backup-wrapper)
 # Maintained by Octivi's DevOps team (https://octivi.com/devops)
+
 name: Tests
 
 'on':
   push:
     branches:
       - '**'
-    # Don't run when someone pushes just tags
-    tags-ignore:
-      - '**'
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
-  shellcheck:
-    name: ShellCheck
+  linters:
+    name: Run linters
     runs-on: ubuntu-slim
     steps:
       - name: Check out repository code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Run ShellCheck
-        uses: ludeeus/action-shellcheck@2.0.0
+      - name: Install lint tools using mise
+        uses: jdx/mise-action@v5
+        with:
+          install_args: shellcheck yamllint
+
+      - name: Validate shell scripts
+        run: ./tests/test_shell
+
+      - name: Validate YAML files
+        run: ./tests/test_yaml
+
+  tests:
+    name: Run functional tests
+    runs-on: ubuntu-slim
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install test tools using mise
+        uses: jdx/mise-action@v5
+        with:
+          install_args: borg jq
+
+      - name: Run functional tests
+        run: ./tests/run
