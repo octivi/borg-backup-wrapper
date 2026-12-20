@@ -85,29 +85,41 @@ IFS=$'\n\t'
 ################################################################################
 # <<< OBB:END
 
-################################################################################
-# Clean up temporary files on script exit.
-#
-# Globals:
-#   - _BORG_KEY_TMPDIR
-################################################################################
-function cleanup() {
-  # Function is invoked indirectly via trap.
-  # shellcheck disable=SC2317
-  local -r ret=$?
+function get_key() (
+  local key_tmpdir
+  key_tmpdir="$(mktemp -d)" || return
+  trap 'rm -rf -- "${key_tmpdir}" || :' EXIT
+  local ret
+  set +e
+  borg key export "${BORG_REPO}" "${key_tmpdir}/key" 2>&1
+  ret=$?
+  set -e
 
-  # Function is invoked indirectly via trap.
-  # shellcheck disable=SC2317
-  [[ -v _BORG_KEY_TMPDIR ]] && [[ -d "${_BORG_KEY_TMPDIR}" ]] && rm -rf "${_BORG_KEY_TMPDIR}"
+  install -m 600 /dev/null "${key_tmpdir}/info"
+  echo "--------------------------------------------------------------------------------" >> "${key_tmpdir}/info"
+  if ! borg info | grep -E '^(Repository ID|Location|Encrypted|Cache|Security dir): ' &>> "${key_tmpdir}/info"; then
+    :
+  fi
+  if [[ -e "${key_tmpdir}/key" ]]; then
+    echo "--------------------------------------------------------------------------------" >> "${key_tmpdir}/info"
+    cat "${key_tmpdir}/key" >> "${key_tmpdir}/info"
+  fi
+  {
+    echo "--------------------------------------------------------------------------------"
+    echo "BORG_PASSPHRASE ${BORG_PASSPHRASE}"
+    echo "--------------------------------------------------------------------------------"
+    echo
+    echo "You will need both BORG_KEY and BORG_PASSPHRASE to access this repo! Store both at safe place(s)."
+  } >> "${key_tmpdir}/info"
 
-  # Function is invoked indirectly via trap.
-  # shellcheck disable=SC2317
-  exit "${ret}"
-}
+  if [[ $# == 1 && $ret -eq 0 ]]; then
+    mv "${key_tmpdir}/info" "${1}"
+  else
+    cat "${key_tmpdir}/info"
+  fi
+  return "${ret}"
+)
 
-
-# ------------------------------------------------------------------------------
-# Clean up on script exit.
 # Normalize an explicit archive name within the configured repository.
 function archive_target() {
   local name="${1#::}"
@@ -117,9 +129,8 @@ function archive_target() {
   printf '::%s' "${name}"
 }
 
-function main() {
-  trap cleanup EXIT
 
+function main() {
 while getopts :c:h opt; do
   case $opt in
     c)
@@ -464,32 +475,8 @@ if [[ ${#BORG[@]} -ne 0 ]]; then
 else
   case "${COMMAND}" in
     get-key)
-      _BORG_KEY_TMPDIR="$(mktemp -d)"
-      set +e
-      borg key export "${BORG_REPO}" "${_BORG_KEY_TMPDIR}/key" 2>&1
-      RET=$?
-      set -e
-
-      install -m 600 /dev/null "${_BORG_KEY_TMPDIR}/info"
-      echo "--------------------------------------------------------------------------------" >> "${_BORG_KEY_TMPDIR}/info"
-      if ! borg info | grep -E '^(Repository ID|Location|Encrypted|Cache|Security dir): ' &>> "${_BORG_KEY_TMPDIR}/info"; then
-        :
-      fi
-      if [[ -e "${_BORG_KEY_TMPDIR}/key" ]]; then
-        echo "--------------------------------------------------------------------------------" >> "${_BORG_KEY_TMPDIR}/info"
-        cat "${_BORG_KEY_TMPDIR}/key" >> "${_BORG_KEY_TMPDIR}/info"
-      fi
-      echo "--------------------------------------------------------------------------------" >> "${_BORG_KEY_TMPDIR}/info"
-      echo "BORG_PASSPHRASE ${BORG_PASSPHRASE}" >> "${_BORG_KEY_TMPDIR}/info"
-      echo "--------------------------------------------------------------------------------" >> "${_BORG_KEY_TMPDIR}/info"
-      echo >> "${_BORG_KEY_TMPDIR}/info"
-      echo "You will need both BORG_KEY and BORG_PASSPHRASE to access this repo! Store both at safe place(s)." >> "${_BORG_KEY_TMPDIR}/info"
-
-      if [[ $# == 1 && $RET -eq 0 ]]; then
-        mv "${_BORG_KEY_TMPDIR}/info" "${1}"
-      else
-        cat "${_BORG_KEY_TMPDIR}/info"
-      fi
+      get_key "$@"
+      RET=0
       ;;
   esac
 fi
