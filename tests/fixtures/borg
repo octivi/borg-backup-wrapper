@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+
+# >>> OBB:BEGIN variant=header source=local version=local
+################################################################################
+# Octivi Bash Boilerplate (OBB) Header
+# Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
+################################################################################
+# Unofficial Bash "Strict Mode"
+# http://redsymbol.net/articles/unofficial-bash-strict-mode/
+set -o errexit -o nounset -o pipefail
+# File constants are empty when running from stdin or with bash -c.
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+  __my_name="${BASH_SOURCE[0]##*/}"
+  __my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
+  __my_path="${__my_dir}/${__my_name}"
+else
+  __my_name='' __my_dir='' __my_path=''
+fi
+readonly __my_name __my_dir __my_path __my_args="$*"
+# Set IFS to just newline and tab
+IFS=$'\n\t'
+################################################################################
+# <<< OBB:END
+
+if [[ ${1:-} == --version ]]; then
+  printf '%s\n' "${MOCK_VERSION:-borg 1.4.5}"
+  printf 'version\n' >> "${MOCK_CALLS}/versions"
+  exit "${MOCK_VERSION_STATUS:-0}"
+fi
+call_dir="$(mktemp -d "${MOCK_CALLS}/call.XXXXXXXX")"
+printf '%s\n' "${call_dir}" >> "${MOCK_CALLS}/order"
+printf '%s\0' "$@" > "${call_dir}/args"
+for name in BORG_REPO BORG_PASSPHRASE BORG_PASSCOMMAND BORG_PASSPHRASE_FD BORG_RSH BORG_EXIT_CODES TMPDIR; do
+  if [[ -v ${name} ]]; then
+    printf '%s' "${!name}" > "${call_dir}/${name}"
+  fi
+done
+if [[ ${MOCK_READ_STDIN:-} == "$1" ]]; then
+  cat > "${call_dir}/stdin"
+fi
+printf '%s' "${MOCK_STDOUT:-}"
+printf '%s' "${MOCK_STDERR:-}" >&2
+if [[ ${MOCK_FAIL_COMMAND:-} == "$1" ]]; then
+  exit "${MOCK_STATUS:-2}"
+fi

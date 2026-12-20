@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+
+# >>> OBB:BEGIN variant=header source=local version=local
+################################################################################
+# Octivi Bash Boilerplate (OBB) Header
+# Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
+################################################################################
+# Unofficial Bash "Strict Mode"
+# http://redsymbol.net/articles/unofficial-bash-strict-mode/
+set -o errexit -o nounset -o pipefail
+# File constants are empty when running from stdin or with bash -c.
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+  __my_name="${BASH_SOURCE[0]##*/}"
+  __my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
+  __my_path="${__my_dir}/${__my_name}"
+else
+  __my_name='' __my_dir='' __my_path=''
+fi
+readonly __my_name __my_dir __my_path __my_args="$*"
+# Set IFS to just newline and tab
+IFS=$'\n\t'
+################################################################################
+# <<< OBB:END
+
+# shellcheck source-path=SCRIPTDIR source=lib/helpers.bash
+source "${__my_dir}/lib/helpers.bash"
+# Case files consume this path.
+# shellcheck disable=SC2034
+readonly WRAPPER="${__my_dir}/../borg-backup"
+readonly FIXTURES="${__my_dir}/fixtures"
+
+unit_only=false
+case "${1:-}" in
+  --unit) unit_only=true; shift ;;
+  '') ;;
+  *) printf 'Usage: tests/run [--unit]\n' >&2; exit 2 ;;
+esac
+(( $# == 0 )) || exit 2
+real_borg=''
+if ! ${unit_only}; then
+  real_borg="$(type -P borg)" || { printf 'Borg is required for integration tests.\n' >&2; exit 2; }
+fi
+readonly real_borg
+TEST_ROOT="$(mktemp -d)"
+readonly TEST_ROOT
+current_test=''
+trap cleanup_tests EXIT
+for case_file in "${__my_dir}"/cases/*.bash; do
+  # shellcheck source=/dev/null
+  source "${case_file}"
+done
+if ! ${unit_only}; then
+  for case_file in "${__my_dir}"/integration/*.bash; do
+    # shellcheck source=/dev/null
+    source "${case_file}"
+  done
+fi
+printf 'All tests passed.\n'
