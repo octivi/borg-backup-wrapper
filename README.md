@@ -130,6 +130,26 @@ sudo borg-backup -c /etc/borg-backup.conf init
 sudo borg-backup -c /etc/borg-backup.conf create+prune+check
 ```
 
+## Backup cycles
+
+Use `create+prune`, `create+prune+check` or `prune+check` to run a sequence of
+operations on the configured repository. A cycle stops at the first nonzero
+Borg exit code, including warnings. Source paths are passed only to `create`.
+Use `--` before source paths that start with a dash.
+
+```bash
+borg-backup -c /etc/borg-backup.conf create+prune+check --dry-run /etc
+```
+
+A cycle accepts `-n` or `--dry-run`, which simulates both creation and retention.
+The final `check` performs an ordinary repository check. Use `-h` or `--help`
+for the wrapper's help. Other Borg options belong in the corresponding
+`BORG_OPTIONS_CREATE` and `BORG_OPTIONS_PRUNE` arrays. In cycle configurations,
+use complete long option names, with `--option=value` or a separate value, and
+individual short options with separate values. Combined short options, abbreviated
+long options, help, dry-run options and positional arguments in these arrays
+are rejected before any stage begins.
+
 ## Key export
 
 Export the repository key to a new file with mode `0600` after verifying access to the repository:

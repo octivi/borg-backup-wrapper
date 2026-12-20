@@ -14,6 +14,8 @@
 #/
 #/ Commands bundles (executes one after another, with the same environmental settings):
 #/   - create+prune|create+prune+check|prune+check
+#/   - cycle options: -n or --dry-run (create and prune only), -- before source paths
+#/   - cycles accept source paths only for create, and stop on the first nonzero status
 #/
 #/ Arguments for command 'create':
 #/   - path - paths to archive (required if BORG_PATHS is not set)
@@ -194,6 +196,50 @@ function write_summary() {
 }
 
 
+# Restrict cycle configuration to complete, unambiguous options. A separate value
+# must not be another option; use --option=value for values starting with a dash.
+function validate_cycle_options() {
+  local stage="$1" arg option
+  shift
+  while (( $# > 0 )); do
+    arg="$1"
+    shift
+    option="${arg%%=*}"
+    case "${stage}:${option}" in
+      *:--critical|*:--error|*:--warning|*:--info|*:--verbose|*:-v|*:--debug|*:--progress|*:-p|\
+      *:--iec|*:--log-json|*:--show-version|*:--show-rc|*:--consider-part-files|*:--stats|*:-s|*:--quick-stats|*:--list|\
+      create:--json|create:--no-cache-sync|create:--content-from-command|create:--paths-from-stdin|create:--paths-from-command|\
+      create:--exclude-caches|create:--keep-exclude-tags|create:--exclude-nodump|create:--exclude-dataless|create:--one-file-system|create:-x|\
+      create:--numeric-owner|create:--numeric-ids|create:--noatime|create:--atime|create:--noctime|create:--nobirthtime|\
+      create:--nobsdflags|create:--noflags|create:--noacls|create:--noxattrs|create:--sparse|create:--read-special|\
+      prune:--force|prune:--save-space)
+        [[ ${arg} == "${option}" ]] || die 2 "Cycle flags do not accept values"
+        ;;
+      *:--debug-topic|*:--lock-wait|*:--umask|*:--remote-path|*:--remote-ratelimit|*:--upload-ratelimit|\
+      *:--remote-buffer|*:--upload-buffer|*:--debug-profile|*:--rsh|*:--checkpoint-interval|*:-c|\
+      create:--filter|create:--stdin-name|create:--stdin-user|create:--stdin-group|create:--stdin-mode|create:--paths-delimiter|\
+      create:--exclude|create:-e|create:--exclude-from|create:--pattern|create:--patterns-from|create:--exclude-if-present|\
+      create:--files-cache|create:--files-changed|create:--comment|create:--timestamp|create:--chunker-params|create:--compression|create:-C|\
+      prune:--keep-within|prune:--keep-last|prune:--keep-secondly|prune:--keep-minutely|prune:--keep-hourly|prune:-H|\
+      prune:--keep-daily|prune:-d|prune:--keep-weekly|prune:-w|prune:--keep-monthly|prune:-m|\
+      prune:--keep-13weekly|prune:--keep-3monthly|prune:--keep-yearly|prune:-y|prune:--prefix|prune:-P|prune:--glob-archives|prune:-a)
+        if [[ ${arg} == "${option}" ]]; then
+          (( $# > 0 )) || die 2 "Missing value in cycle configuration"
+          if [[ -z ${1} || ( ${1} == -* && ! ${1} =~ ^-[0-9]+$ ) ]]; then
+            die 2 "Invalid separate value in cycle configuration; use --option=value"
+          fi
+          shift
+        else
+          [[ ${option} == --* && -n ${arg#*=} ]] || die 2 "Invalid attached value in cycle configuration"
+        fi
+        ;;
+      *) die 2 "Unsupported option in cycle configuration"
+        ;;
+    esac
+  done
+}
+
+
 function main() {
   local wrapper_config="${BORG_CONFIG_FILE-/etc/borg-backup.conf}" wrapper_explicit=false opt
   if [[ -v BORG_CONFIG_FILE ]]; then wrapper_explicit=true; fi
@@ -218,6 +264,25 @@ function main() {
       wrapper_stages=("${wrapper_command}") ;;
     *) die 2 "Unknown command" ;;
   esac
+  local wrapper_cycle=false wrapper_dry_run=false wrapper_paths_only=false wrapper_arg
+  local -a wrapper_cycle_paths=()
+  if (( ${#wrapper_stages[@]} > 1 )); then
+    wrapper_cycle=true
+    for wrapper_arg in "${wrapper_args[@]}"; do
+      if ! ${wrapper_paths_only}; then
+        case "${wrapper_arg}" in
+          -h|--help) usage; return 0 ;;
+          -n|--dry-run) wrapper_dry_run=true; continue ;;
+          --) wrapper_paths_only=true; continue ;;
+          -) ;;
+          -*) die 2 "Unsupported cycle option; use -n, --dry-run or -- before paths" ;;
+          *) ;;
+        esac
+      fi
+      [[ ${wrapper_stages[0]} == create ]] || die 2 "This cycle accepts no source paths"
+      wrapper_cycle_paths+=("${wrapper_arg}")
+    done
+  fi
   type -P borg > /dev/null || die 2 "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
   wrapper_config="$(set -e; config_path "${wrapper_config}" "${wrapper_explicit}")"
   if [[ -n ${wrapper_config} ]]; then
@@ -232,16 +297,32 @@ function main() {
       die 2 "Empty directory setting: ${wrapper_var}"
     fi
   done
+  if ${wrapper_cycle}; then
+    if [[ ${wrapper_stages[0]} == create ]]; then
+      validate_cycle_options create "${BORG_OPTIONS_CREATE[@]}"
+    fi
+    validate_cycle_options prune "${BORG_OPTIONS_PRUNE[@]}"
+  fi
   local log_fd=''
   if [[ ${wrapper_command} != get-key ]]; then prepare_log "${wrapper_command}"; fi
-  for wrapper_stage in "${wrapper_stages[@]}"; do
-    run_stage "${wrapper_stage}" "${wrapper_args[@]}"
-  done
+  if ${wrapper_cycle}; then
+    for wrapper_stage in "${wrapper_stages[@]}"; do
+      case "${wrapper_stage}" in
+        create) run_stage create "${wrapper_dry_run}" true "${wrapper_cycle_paths[@]}" ;;
+        prune) run_stage prune "${wrapper_dry_run}" true ;;
+        check) run_stage check false true ;;
+        *) die 2 "Unknown cycle stage" ;;
+      esac
+    done
+  else
+    run_stage "${wrapper_command}" false false "${wrapper_args[@]}"
+  fi
+
 }
 
 function run_stage() (
-  local COMMAND="$1"
-  shift
+  local COMMAND="$1" stage_dry_run="$2" stage_cycle="$3"
+  shift 3
 BORG_PATHS=("${BORG_PATHS[@]}")
 
 if [[ ! -v BORG_REPO || ! -v BORG_PASSPHRASE ]]; then
@@ -325,7 +406,6 @@ case "${COMMAND}" in
     BORG=(
       create
       --show-rc
-      --stats
       --compression "${BORG_COMPRESSION}"
       --exclude lost+found
       --exclude-caches
@@ -333,9 +413,10 @@ case "${COMMAND}" in
       --keep-exclude-tags
       --noflags
       "${BORG_OPTIONS_CREATE[@]}"
-      "::${BORG_ARCHIVE_NAME}"
-      "${BORG_PATHS[@]}"
       )
+    if ${stage_dry_run}; then BORG+=(--dry-run); else BORG+=(--stats); fi
+    if ${stage_cycle}; then BORG+=(--); fi
+    BORG+=("::${BORG_ARCHIVE_NAME}" "${BORG_PATHS[@]}")
     ;;
   check)
     BORG=(
@@ -343,7 +424,10 @@ case "${COMMAND}" in
       --show-rc
       --verbose
       --progress
+      "$@"
+      -- ::
       )
+    set --
     ;;
   delete)
     local target='' arg dry_run=false
@@ -394,14 +478,21 @@ case "${COMMAND}" in
       )
     ;;
   prune)
-    BORG=(
-      prune
-      --show-rc
-      --stats
-      --list
-      --verbose
-      "${BORG_OPTIONS_PRUNE[@]}"
-      )
+    BORG=(prune --show-rc --list --verbose "${BORG_OPTIONS_PRUNE[@]}")
+    local prune_arg
+    for prune_arg in "${BORG_OPTIONS_PRUNE[@]}" "$@"; do
+      case "${prune_arg}" in
+        -n|--dry-run) stage_dry_run=true ;;
+        *) ;;
+      esac
+    done
+    if ${stage_dry_run}; then
+      if ${stage_cycle}; then BORG+=(--dry-run); fi
+    else
+      BORG+=(--stats)
+    fi
+    BORG+=("$@" -- ::)
+    set --
     ;;
   recreate)
     local target='' arg dry_run=false positional=false

@@ -1,0 +1,43 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-License-Identifier: MIT
+
+test_cycle_simulation() {
+  setup_real
+  local repo other source before_repo before_other after_repo after_other
+  repo="${TEST_DIR}/repo"
+  other="${TEST_DIR}/other"
+  source="${TEST_DIR}/source with spaces"
+  printf 'cycle data\n' > "${source}"
+  local -a borg_cmd=("${TEST_ENV[@]}" BORG_PASSPHRASE=test-passphrase borg)
+  local repository
+  for repository in "${repo}" "${other}"; do
+    "${borg_cmd[@]}" init --encryption=repokey-blake2 "${repository}" > /dev/null 2>&1
+    "${borg_cmd[@]}" create --timestamp 2026-01-01T10:00:00 "${repository}::A" "${source}" > /dev/null 2>&1
+    "${borg_cmd[@]}" create --timestamp 2026-01-01T10:01:00 "${repository}::B" "${source}" > /dev/null 2>&1
+  done
+  before_repo="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}' "${repo}")"
+  before_other="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}' "${other}")"
+  cat >> "${CONFIG}" <<'CONFIG'
+BORG_ARCHIVE_NAME=new
+BORG_KEEP_HOURLY=0
+BORG_KEEP_DAILY=1
+BORG_KEEP_WEEKLY=0
+BORG_KEEP_MONTHLY=0
+BORG_KEEP_YEARLY=0
+CONFIG
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" create+prune+check --dry-run "${source}"
+  assert_status 0
+  assert_contains "${TEST_DIR}/stderr" 'Would prune'
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" prune+check -n
+  assert_status 0
+  printf 'BORG_OPTIONS_PRUNE=(%q)\n' "${other}" >> "${CONFIG}"
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" create+prune "${source}"
+  assert_status 2
+  after_repo="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}' "${repo}")"
+  after_other="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}' "${other}")"
+  assert_equal "${after_repo}" "${before_repo}"
+  assert_equal "${after_other}" "${before_other}"
+}
+run_test test_cycle_simulation
