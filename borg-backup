@@ -448,12 +448,11 @@ if [[ ${#BORG[@]} -ne 0 ]]; then
   BORG+=("$@")
   {
     print "Start: $(date)"
-    print "Borg version: $(borg --version)"
+    print "Borg version: $(borg --version </dev/null)"
     print "Environment:"
     set | grep ^BORG_ | grep -v ^BORG_PASSPHRASE | while read -r v; do print "  ${v}"; done
     print "  BORG_PASSPHRASE=**PROTECTED**"
     (IFS=' ' print "Executing: borg" "${BORG[@]}")
-    print
     if time borg "${BORG[@]}"; then
       RET=0
     else
