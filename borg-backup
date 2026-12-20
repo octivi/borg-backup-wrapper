@@ -202,7 +202,8 @@ if [[ "${COMMAND}" == "extract" && $# -lt 1 ]]; then
 fi
 
 # Defaults
-BORG_ARCHIVE_NAME="${BORG_ARCHIVE_NAME:-{now:%Y-%m-%dT%H:%M:%S}}"
+local -r default_archive_name='{now:%Y-%m-%dT%H:%M:%S}'
+BORG_ARCHIVE_NAME="${BORG_ARCHIVE_NAME:-${default_archive_name}}"
 BORG_OPTIONS_CREATE=("${BORG_OPTIONS_CREATE[@]}")
 BORG_COMPRESSION="${BORG_COMPRESSION:-lz4}"
 BORG_ENCRYPTION="${BORG_ENCRYPTION:-repokey-blake2}"
