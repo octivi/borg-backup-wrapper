@@ -150,6 +150,31 @@ individual short options with separate values. Combined short options, abbreviat
 long options, help, dry-run options and positional arguments in these arrays
 are rejected before any stage begins.
 
+## Passphrase sources
+
+Borg handles the passphrase for encrypted repositories. The configuration or environment may set
+`BORG_PASSPHRASE`, `BORG_PASSCOMMAND` or `BORG_PASSPHRASE_FD`. If more than one variable is set,
+Borg uses `BORG_PASSPHRASE` first (including an explicitly empty value), then `BORG_PASSCOMMAND`,
+then `BORG_PASSPHRASE_FD`. When all are unset, Borg can prompt interactively.
+
+For unattended jobs, use a command that obtains the passphrase from a private file or secret store.
+Borg runs this command directly and reads its stdout. Keep the passphrase out of command arguments.
+For example, store the passphrase in a file accessible only to the backup user (mode `0600`) and set:
+
+```bash
+BORG_PASSCOMMAND='cat $HOME/.config/borg/passphrase'
+```
+
+A file descriptor can provide the passphrase for a single Borg operation. When
+`BORG_PASSPHRASE_FD` is the selected source, backup cycles and `get-key` are rejected before the
+first step because they need credentials for more than one Borg process. Use `BORG_PASSCOMMAND`
+for these operations.
+
+For a new encrypted repository, Borg also supports `BORG_NEW_PASSPHRASE` to set the initial
+passphrase. To deliberately initialize an unencrypted repository, set `BORG_ENCRYPTION=none`.
+The default remains `repokey-blake2`, including when the passphrase source is unset or empty.
+See Borg's [environment variables reference](https://borgbackup.readthedocs.io/en/1.4.0/usage/general.html#environment-variables).
+
 ## Key export
 
 Export the repository key to a new file with mode `0600` after verifying access to the repository:

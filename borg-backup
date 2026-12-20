@@ -46,7 +46,11 @@
 #/ Required environmental variables:
 #/   - BORG_REPO - the default repository location
 #/     https://borgbackup.readthedocs.io/en/stable/usage/general.html#repository-urls
-#/   - BORG_PASSPHRASE - the passphrase for encrypted repository
+#/
+#/ Passphrase sources (first set value wins):
+#/   - BORG_PASSPHRASE (may be empty), BORG_PASSCOMMAND, BORG_PASSPHRASE_FD
+#/   - BORG_PASSPHRASE_FD as the selected source is limited to single Borg operations.
+#/   - With no source set, Borg handles interactive passphrase entry.
 #/
 #/ Optional environmental variables:
 #/   - OBB_LIB_PATH - path to Octivi Bash Boilerplate library, defaults to '/usr/local/share/octivi-bash-boilerplate'
@@ -297,6 +301,10 @@ function main() {
     source "${wrapper_config}"
   fi
   [[ -n ${BORG_REPO:-} ]] || die 2 "BORG_REPO is required"
+  if [[ -v BORG_PASSPHRASE_FD && ! -v BORG_PASSPHRASE && ! -v BORG_PASSCOMMAND ]] &&
+    { ${wrapper_cycle} || [[ ${wrapper_command} == get-key ]]; }; then
+    die 2 "BORG_PASSPHRASE_FD cannot be used with cycles or get-key; use BORG_PASSCOMMAND."
+  fi
   local wrapper_var wrapper_stage
   for wrapper_var in BORG_BASE_DIR BORG_CONFIG_DIR BORG_CACHE_DIR BORG_SECURITY_DIR BORG_KEYS_DIR BORG_LOG_DIR TMPDIR; do
     if [[ -v ${wrapper_var} && -z ${!wrapper_var} ]]; then
@@ -330,11 +338,6 @@ function run_stage() (
   local COMMAND="$1" stage_dry_run="$2" stage_cycle="$3"
   shift 3
 BORG_PATHS=("${BORG_PATHS[@]}")
-
-if [[ ! -v BORG_REPO || ! -v BORG_PASSPHRASE ]]; then
-  usage
-  die 2
-fi
 
 if [[ "${COMMAND}" == "get-key" && ( $# -ne 1 || -z ${1:-} ) ]]; then
   die 2 "get-key requires exactly one destination file. See -h."
@@ -371,7 +374,8 @@ else
 fi
 # Export the supported scalar Borg settings. Arrays remain in the wrapper.
 local borg_var
-for borg_var in BORG_REPO BORG_PASSPHRASE BORG_HOSTNAME_IS_UNIQUE BORG_LOGGING_CONF \
+for borg_var in BORG_REPO BORG_PASSPHRASE BORG_PASSCOMMAND BORG_PASSPHRASE_FD BORG_NEW_PASSPHRASE \
+  BORG_HOSTNAME_IS_UNIQUE BORG_LOGGING_CONF \
   BORG_RSH BORG_REMOTE_PATH BORG_FILES_CACHE_TTL BORG_EXIT_CODES \
   BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK BORG_RELOCATED_REPO_ACCESS_IS_OK \
   BORG_CHECK_I_KNOW_WHAT_I_AM_DOING BORG_DELETE_I_KNOW_WHAT_I_AM_DOING \
