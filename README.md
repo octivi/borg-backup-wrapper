@@ -76,18 +76,19 @@ curl -fsSLo borg-backup "${release_url}/borg-backup" \
 ### Ansible
 
 ```yaml
-- name: 'Install Borg Backup Wrapper'
+- name: "Install Borg Backup Wrapper"
   vars:
     release_version: 1.1.0
-    release_url: 'https://github.com/octivi/borg-backup-wrapper/releases/download/v{{ release_version }}'
+    release_url:
+      "https://github.com/octivi/borg-backup-wrapper/releases/download/v{{ release_version }}"
   ansible.builtin.get_url:
-    url: '{{ release_url }}/borg-backup'
-    dest: '/usr/local/bin/borg-backup'
-    owner: 'root'
-    group: 'root'
-    mode: '0755'
-    checksum: 'sha256:{{ release_url }}/borg-backup.sha256'
-  register: '__borg_backup_wrapper_download'
+    url: "{{ release_url }}/borg-backup"
+    dest: "/usr/local/bin/borg-backup"
+    owner: "root"
+    group: "root"
+    mode: "0755"
+    checksum: "sha256:{{ release_url }}/borg-backup.sha256"
+  register: "__borg_backup_wrapper_download"
   until: __borg_backup_wrapper_download is succeeded
   retries: 5
   delay: 2
@@ -457,13 +458,13 @@ checkout.
 2. Install the development tools and run the test suite. Validate the changelog with
    `./scripts/release --check-changelog v2.0.0`.
 3. Run `./scripts/release v2.0.0` to update the installation examples to the new version and
-   `.sha256sum` filename, format the README and changelog using `scripts/prettify`, commit both files, and push the commit and annotated tag
-   together.
+   `.sha256sum` filename, format the README and changelog using `scripts/prettify`, commit both
+   files, and push the commit and annotated tag together.
 
 The release script accepts staged or unstaged changelog changes. Commit or set aside all other edits
-before running it. If formatting, committing, tagging or pushing fails, resolve the reported error and rerun the
-same command with the same tag. The script reuses the already prepared release commit and annotated
-tag when present.
+before running it. If formatting, committing, tagging or pushing fails, resolve the reported error
+and rerun the same command with the same tag. The script reuses the already prepared release commit
+and annotated tag when present.
 
 The `--check-tag` and `--check-changelog` options perform local validation without making changes or
 publishing anything.
