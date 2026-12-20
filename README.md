@@ -152,6 +152,31 @@ exit status). Capture Borg's complete diagnostics separately when needed.
 borg-backup -c /etc/borg-backup.conf create 2> backup.stderr
 ```
 
+## Releases
+
+Prepare the release in a clean checkout of `main` with the `origin` remote. If your
+usual checkout contains local notes (such as `.ai/`), use a separate clean clone
+and keep the notes in your usual checkout.
+
+1. Add the new version, date and release notes to the top of `CHANGELOG.md`.
+   Use a stable version such as `2.0.0` and a heading of the form
+   `## [2.0.0] - YYYY-MM-DD`. Add the link reference `[2.0.0]` pointing to
+   `https://github.com/octivi/borg-backup-wrapper/releases/tag/v2.0.0`.
+2. Install the development tools and run the test suite. Validate the changelog
+   with `./scripts/release --check-changelog v2.0.0`.
+3. Run `./scripts/release v2.0.0` to update the installation examples to the new
+   version and `.sha256sum` filename, commit the README and changelog, and push
+   the commit and annotated tag together.
+
+The release script accepts staged or unstaged changelog changes. Commit or set
+aside all other edits before running it. If Git rejects the commit, tag or push,
+resolve the reported error and rerun the same command with the same tag. The
+script reuses the already prepared release commit and annotated tag when present.
+
+The `--check-tag` and `--check-changelog` options perform local validation without
+making changes or publishing anything.
+
+
 ## Alternatives
 
 - [Borgmatic](https://github.com/borgmatic-collective/borgmatic)
