@@ -115,99 +115,66 @@ function archive_target() {
 }
 
 
+# Resolve the selected configuration without searching PATH for bare filenames.
+function config_path() {
+  local path="$1" explicit="$2"
+  if [[ -z ${path} ]]; then
+    die 2 "Empty configuration path"
+  fi
+  if [[ ${path} != */* ]]; then path="./${path}"; fi
+  if [[ ! -e ${path} && ! -L ${path} && ${explicit} == false ]]; then
+    return 0
+  fi
+  [[ -f ${path} && -r ${path} ]] || die 2 "Configuration must be a readable regular file"
+  printf '%s' "${path}"
+}
+
 function main() {
-while getopts :c:h opt; do
-  case "${opt}" in
-    c)
-      BORG_CONFIG_FILE="${OPTARG}"
-      ;;
-    h)
-      usage
-      die 0
-      ;;
-    *)
-      usage 1>&2
-      die 1
-      ;;
+  local wrapper_config="${BORG_CONFIG_FILE-/etc/borg-backup.conf}" wrapper_explicit=false opt
+  if [[ -v BORG_CONFIG_FILE ]]; then wrapper_explicit=true; fi
+  while getopts :c:h opt; do
+    case "${opt}" in
+      c) wrapper_config="${OPTARG}"; wrapper_explicit=true ;;
+      h) usage; die 0 ;;
+      *) usage; die 1 ;;
+    esac
+  done
+  shift "$((OPTIND - 1))"
+  (( $# > 0 )) || die 2 "Command is required"
+  local -r wrapper_command="$1"
+  shift
+  local -ar wrapper_args=("$@")
+  local -a wrapper_stages=()
+  case "${wrapper_command}" in
+    create+prune) wrapper_stages=(create prune) ;;
+    create+prune+check) wrapper_stages=(create prune check) ;;
+    prune+check) wrapper_stages=(prune check) ;;
+    break-lock|compact|create|check|delete|extract|get-key|info|init|list|prune|recreate|with-lock)
+      wrapper_stages=("${wrapper_command}") ;;
+    *) die 2 "Unknown command" ;;
   esac
-done
-shift "$((OPTIND-1))"
+  type -P borg > /dev/null || die 2 "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
+  wrapper_config="$(set -e; config_path "${wrapper_config}" "${wrapper_explicit}")"
+  if [[ -n ${wrapper_config} ]]; then
+    # Source in main so declared variables and arrays remain in scope for every stage.
+    # shellcheck disable=SC1090
+    source "${wrapper_config}"
+  fi
+  [[ -n ${BORG_REPO:-} ]] || die 2 "BORG_REPO is required"
+  local wrapper_var wrapper_stage
+  for wrapper_var in BORG_BASE_DIR BORG_CONFIG_DIR BORG_CACHE_DIR BORG_SECURITY_DIR BORG_KEYS_DIR BORG_LOG_DIR TMPDIR; do
+    if [[ -v ${wrapper_var} && -z ${!wrapper_var} ]]; then
+      die 2 "Empty directory setting: ${wrapper_var}"
+    fi
+  done
+  for wrapper_stage in "${wrapper_stages[@]}"; do
+    run_stage "${wrapper_stage}" "${wrapper_args[@]}"
+  done
+}
 
-if (( $# < 1 )); then
-  usage 1>&2
-  die 2
-fi
-
-COMMAND="$1"
-shift
-
-# Requirements
-type -P borg > /dev/null || die 2 "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
-
-BORG_CONFIG_FILE="${BORG_CONFIG_FILE:-/etc/borg-backup.conf}"
-# Config file should be available on remote, destination system, not where shellcheck is executed.
-# shellcheck disable=SC1090
-[[ -r "${BORG_CONFIG_FILE}" ]] && source "${BORG_CONFIG_FILE}"
-
-# Check if command consists few commands and we should execute script in recursion.
-if [[ "${COMMAND}" == "create+prune" || "${COMMAND}" == "create+prune+check" || "${COMMAND}" == "prune+check" ]]; then
-  export BORG_ARCHIVE_NAME
-  export BORG_BASE_DIR
-  export BORG_CHECK_I_KNOW_WHAT_I_AM_DOING
-  export BORG_COMPRESSION
-  export BORG_CONFIG_FILE
-  export BORG_DELETE_I_KNOW_WHAT_I_AM_DOING
-  export BORG_ENCRYPTION
-  export BORG_FILES_CACHE_TTL
-  export BORG_HOSTNAME_IS_UNIQUE
-  export BORG_KEEP_DAILY
-  export BORG_KEEP_HOURLY
-  export BORG_KEEP_MONTHLY
-  export BORG_KEEP_WEEKLY
-  export BORG_KEEP_WITHIN
-  export BORG_KEEP_YEARLY
-  export BORG_KEY_FILE
-  export BORG_LOGGING_CONF
-  export BORG_LOG_FILE
-  export BORG_OPTIONS_CREATE
-  export BORG_OPTIONS_PRUNE
-  export BORG_PASSPHRASE
-  export BORG_PATHS
-  export BORG_RECREATE_I_KNOW_WHAT_I_AM_DOING
-  export BORG_RELOCATED_REPO_ACCESS_IS_OK
-  export BORG_REMOTE_PATH
-  export BORG_REPO
-  export BORG_RSH
-  export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK
-  export TMPDIR
-
-  case "${COMMAND}" in
-    create+prune)
-      if "${BASH_SOURCE[0]}" -c "${BORG_CONFIG_FILE}" create "$@" && "${BASH_SOURCE[0]}" -c "${BORG_CONFIG_FILE}" prune "$@"; then
-        RET=0
-      else
-        RET=$?
-      fi
-      ;;
-    create+prune+check)
-      if "${BASH_SOURCE[0]}" -c "${BORG_CONFIG_FILE}" create "$@" && "${BASH_SOURCE[0]}" -c "${BORG_CONFIG_FILE}" prune "$@" && "${BASH_SOURCE[0]}" -c "${BORG_CONFIG_FILE}" check "$@"; then
-        RET=0
-      else
-        RET=$?
-      fi
-      ;;
-    prune+check)
-      if "${BASH_SOURCE[0]}" -c "${BORG_CONFIG_FILE}" prune "$@" && "${BASH_SOURCE[0]}" -c "${BORG_CONFIG_FILE}" check "$@"; then
-        RET=0
-      else
-        RET=$?
-      fi
-      ;;
-    *) die 2 "Unknown command bundle" ;;
-  esac
-  die "${RET}"
-fi
-
+function run_stage() (
+  local COMMAND="$1"
+  shift
 if [[ ! -v BORG_PATHS ]]; then
   BORG_PATHS=()
 fi
@@ -466,8 +433,8 @@ else
   esac
 fi
 
-die "${RET}"
-}
+return "${RET}"
+)
 
 # >>> OBB:BEGIN variant=full source=local version=local
 # SPDX-FileCopyrightText: 2016-2026  IMAGIN sp. z o.o.
