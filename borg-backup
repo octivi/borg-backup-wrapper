@@ -134,6 +134,66 @@ function config_path() {
   printf '%s' "${path}"
 }
 
+# Open the private append-only log descriptor for the whole invocation.
+function prepare_log() {
+  local command="$1" log_dir log_file log_path saved_umask descriptor links
+  if [[ -v BORG_LOG_DIR ]]; then
+    log_dir="${BORG_LOG_DIR}"
+  elif [[ -v BORG_BASE_DIR ]]; then
+    log_dir="${BORG_BASE_DIR}/logs"
+  else
+    return 0
+  fi
+  [[ -n ${log_dir} ]] || die 2 "Log directory must not be empty."
+  if [[ -v BORG_LOG_FILE ]]; then
+    log_file="${BORG_LOG_FILE}"
+  else
+    log_file="$(date +%y%m%d-%H%M%S)-${command}.log" || die 2 "Cannot determine log filename."
+  fi
+  case "${log_file}" in
+    ''|.|..|*/*) die 2 "BORG_LOG_FILE must be a plain filename." ;;
+    *) ;;
+  esac
+  (umask 077; mkdir -p -- "${log_dir}") || die 2 "Cannot create log directory."
+  log_path="${log_dir}/${log_file}"
+  if [[ -L ${log_path} || ( -e ${log_path} && ! -f ${log_path} ) ]]; then
+    die 2 "Log target must be a regular file without symbolic links."
+  fi
+
+  saved_umask="$(umask)" || die 2 "Cannot read current umask."
+  umask 077
+  if ! exec {log_fd}>> "${log_path}"; then
+    umask "${saved_umask}"
+    die 2 "Cannot open log for append."
+  fi
+  umask "${saved_umask}"
+
+  # Check the opened inode before changing permissions or writing any data.
+  descriptor="/proc/self/fd/${log_fd}"
+  if [[ -L ${log_path} || ! -f ${descriptor} || ! ${log_path} -ef ${descriptor} ]]; then
+    die 2 "Log target changed while opening."
+  fi
+  links="$(stat -Lc '%h' -- "${descriptor}")" || die 2 "Cannot inspect log file."
+  [[ ${links} == 1 ]] || die 2 "Log target must not have hard links."
+  chmod 600 -- "${descriptor}" || die 2 "Cannot protect log file."
+}
+
+# Preserve the Borg status even if writing the log also fails.
+function write_summary() {
+  local summary status="$6"
+  printf -v summary 'Start: %s\nBorg version: %s\nCommand: %s\nEnd: %s\nDuration: %ss\nExit code: %s\n' "$@"
+  printf '%s' "${summary}" >&2 || :
+  if [[ -n ${log_fd} ]] && ! printf '%s' "${summary}" >&"${log_fd}"; then
+    if (( status == 0 )); then
+      printf 'Borg succeeded, but writing the log summary failed.\n' >&2 || :
+      return 1
+    fi
+    printf 'Writing the log summary also failed.\n' >&2 || :
+  fi
+  return "${status}"
+}
+
+
 function main() {
   local wrapper_config="${BORG_CONFIG_FILE-/etc/borg-backup.conf}" wrapper_explicit=false opt
   if [[ -v BORG_CONFIG_FILE ]]; then wrapper_explicit=true; fi
@@ -172,6 +232,8 @@ function main() {
       die 2 "Empty directory setting: ${wrapper_var}"
     fi
   done
+  local log_fd=''
+  if [[ ${wrapper_command} != get-key ]]; then prepare_log "${wrapper_command}"; fi
   for wrapper_stage in "${wrapper_stages[@]}"; do
     run_stage "${wrapper_stage}" "${wrapper_args[@]}"
   done
@@ -208,33 +270,11 @@ BORG_OPTIONS_CREATE=("${BORG_OPTIONS_CREATE[@]}")
 BORG_COMPRESSION="${BORG_COMPRESSION:-lz4}"
 BORG_ENCRYPTION="${BORG_ENCRYPTION:-repokey-blake2}"
 
-BORG_LOG_FILE="${BORG_LOG_FILE:-$(date +%y%m%d-%H%M%S)-${COMMAND}.log}"
 if [[ -v BORG_BASE_DIR ]]; then
-  BORG_LOG_DIR="${BORG_LOG_DIR:-${BORG_BASE_DIR}/logs}"
-  BORG_LOG="${BORG_LOG_DIR}/${BORG_LOG_FILE}"
-
-  if [[ ! -d "${BORG_LOG_DIR}" ]]; then
-    # We're aware that when used with -p, -m only applies to the deepest directory.
-    # shellcheck disable=SC2174
-    mkdir -m 700 -p "${BORG_LOG_DIR}"
-  fi
-
   BORG_CONFIG_DIR="${BORG_CONFIG_DIR:-${BORG_BASE_DIR}/config}"
   BORG_CACHE_DIR="${BORG_CACHE_DIR:-${BORG_BASE_DIR}/cache}"
   BORG_SECURITY_DIR="${BORG_SECURITY_DIR:-${BORG_BASE_DIR}/security}"
   BORG_KEYS_DIR="${BORG_KEYS_DIR:-${BORG_BASE_DIR}/keys}"
-else
-  if [[ -v BORG_LOG_DIR ]]; then
-    BORG_LOG="${BORG_LOG_DIR}/${BORG_LOG_FILE}"
-
-    if [[ ! -d "${BORG_LOG_DIR}" ]]; then
-      # We're aware that when used with -p, -m only applies to the deepest directory.
-      # shellcheck disable=SC2174
-      mkdir -m 700 -p "${BORG_LOG_DIR}"
-    fi
-  else
-    BORG_LOG="/dev/null"
-  fi
 fi
 
 BORG_OPTIONS_PRUNE=("${BORG_OPTIONS_PRUNE[@]}")
@@ -430,9 +470,9 @@ if [[ ${#BORG[@]} -ne 0 ]]; then
     RET=$?
   fi
   end_time="$(date)"
-  printf 'Start: %s\nBorg version: %s\nCommand: %s\nEnd: %s\nDuration: %ss\nExit code: %s\n' \
-    "${start_time}" "${borg_version}" "${COMMAND}" "${end_time}" "$((SECONDS - start_seconds))" "${RET}" | \
-    tee "${BORG_LOG}" >&2
+  # write_summary handles failures explicitly and preserves the Borg status.
+  # shellcheck disable=SC2310
+  write_summary "${start_time}" "${borg_version}" "${COMMAND}" "${end_time}" "$((SECONDS - start_seconds))" "${RET}" || RET=$?
 
 else
   case "${COMMAND}" in

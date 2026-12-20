@@ -200,6 +200,16 @@ exit status). Capture Borg's complete diagnostics separately when needed.
 borg-backup -c /etc/borg-backup.conf create 2> backup.stderr
 ```
 
+Set `BORG_LOG_DIR` to place summaries in a chosen directory. Otherwise, when `BORG_BASE_DIR` is
+set, summaries are stored under its `logs` directory. When neither variable is set, summaries
+appear on stderr only. `BORG_LOG_FILE` selects a plain filename within that directory. The
+default is a timestamp and command name. Summaries are appended synchronously, including repeated
+runs with the same filename. New log directories use mode `0700` and log files use mode `0600`.
+
+An inaccessible log destination stops the operation before Borg runs. If writing the summary
+fails after a successful operation, the wrapper reports that separately and returns a nonzero
+status. If Borg also failed, its exit status is preserved.
+
 ## Releases
 
 Prepare the release in a clean checkout of `main` with the `origin` remote. If your
