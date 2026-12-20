@@ -15,7 +15,13 @@ test_restore() {
   run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" list --short
   assert_status 0
   local archive
-  archive="$("${TEST_ENV[@]}" BORG_PASSPHRASE=test-passphrase borg list --short "${TEST_DIR}/repo")"
+  archive="$(<"${TEST_DIR}/stdout")"
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" list --json
+  assert_status 0
+  jq -e --arg archive "${archive}" '.archives[0].name == $archive' "${TEST_DIR}/stdout" >/dev/null
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" extract --stdout "::${archive}" 'source/file with space'
+  assert_status 0
+  cmp 'source/file with space' "${TEST_DIR}/stdout"
   [[ -n ${archive} ]]
   cd restore || exit
   run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" extract "::${archive}"

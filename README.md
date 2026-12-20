@@ -142,6 +142,16 @@ The destination is required and must be new. The export contains the raw Borg ke
 secure location and store the passphrase separately. This replaces the report produced by the
 optional-path `get-key` command in v1.1.0.
 
+## Output and logs
+
+Borg's stdout and stderr are passed through to the caller. Wrapper diagnostics use stderr.
+The optional local wrapper log contains the operation summary (command, version, times and
+exit status). Capture Borg's complete diagnostics separately when needed.
+
+```bash
+borg-backup -c /etc/borg-backup.conf create 2> backup.stderr
+```
+
 ## Alternatives
 
 - [Borgmatic](https://github.com/borgmatic-collective/borgmatic)

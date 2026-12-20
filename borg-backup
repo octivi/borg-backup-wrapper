@@ -442,25 +442,19 @@ esac
 
 if [[ ${#BORG[@]} -ne 0 ]]; then
   BORG+=("$@")
-  # The logging process is waited for after closing its input.
-  # shellcheck disable=SC2312
-  {
-    local start_time end_time borg_version
-    start_time="$(date)"
-    borg_version="$(borg --version </dev/null)" || true
-    print "Start: ${start_time}"
-    print "Borg version: ${borg_version}"
-    print "Command: ${COMMAND}"
-    if time borg "${BORG[@]}"; then
-      RET=0
-    else
-      RET=$?
-    fi
-    end_time="$(date)"
-    print "End: ${end_time}"
-    print "Exit code: ${RET}"
-  } &> >(tee "${BORG_LOG}")
-  wait "$!" || true
+  local start_time end_time borg_version start_seconds=${SECONDS}
+  start_time="$(date)"
+  borg_version="$(borg --version </dev/null)" || true
+  if borg "${BORG[@]}"; then
+    RET=0
+  else
+    RET=$?
+  fi
+  end_time="$(date)"
+  printf 'Start: %s\nBorg version: %s\nCommand: %s\nEnd: %s\nDuration: %ss\nExit code: %s\n' \
+    "${start_time}" "${borg_version}" "${COMMAND}" "${end_time}" "$((SECONDS - start_seconds))" "${RET}" | \
+    tee "${BORG_LOG}" >&2
+
 else
   case "${COMMAND}" in
     get-key)
