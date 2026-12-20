@@ -1,0 +1,19 @@
+# shellcheck shell=bash
+# The wrapper reads these settings when it sources this file.
+# shellcheck disable=SC2034
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+
+# Repository and state paths are relative to the configuration file.
+example_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+example_dir="$(CDPATH='' cd -- "${example_dir}" && pwd)"
+BORG_REPO="${example_dir}/repository"
+BORG_BASE_DIR="${example_dir}/state"
+BORG_ENCRYPTION=repokey-blake2
+BORG_ARCHIVE_NAME='{hostname}-demo-{now:%Y-%m-%dT%H:%M:%S}'
+BORG_OPTIONS_PRUNE=('--glob-archives={hostname}-demo-*')
+
+# Backup paths are relative to the working directory when creating an archive.
+BORG_PATHS=('source')
+BORG_OPTIONS_CREATE=('--one-file-system' '--exclude=source/ignored')

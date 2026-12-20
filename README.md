@@ -5,8 +5,9 @@
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg)](https://conventionalcommits.org/)
 [![Semantic Versioning](https://img.shields.io/badge/SemVer-2.0.0-blue)](https://semver.org/spec/v2.0.0.html)
 
-`borg-backup-wrapper` is a wrapper around the deduplicating archiver [BorgBackup](https://www.borgbackup.org/)
-that streamlines everyday tasks across multiple repositories.
+`borg-backup-wrapper` is a wrapper around the deduplicating archiver
+[BorgBackup](https://www.borgbackup.org/) that streamlines everyday tasks across multiple
+repositories.
 
 BorgBackup is an excellent archiver offering deduplication, compression, and encryption.
 
@@ -16,7 +17,8 @@ BorgBackup is an excellent archiver offering deduplication, compression, and enc
   `mktemp`, `rm`, `stat`), `sed` and `/proc/self/fd` for private log descriptors.
 - Borg 1.x installed and available in `PATH`. The test suite uses Borg 1.4.5. The wrapper validates
   the Borg version before operating on a repository.
-- [Octivi Bash Boilerplate (OBB)](https://github.com/octivi/bash-boilerplate) is embedded in the `borg-backup` script, so no separate OBB installation is required.
+- [Octivi Bash Boilerplate (OBB)](https://github.com/octivi/bash-boilerplate) is embedded in the
+  `borg-backup` script, so no separate OBB installation is required.
 
 ## Developer tools
 
@@ -38,8 +40,9 @@ mise exec -- ./tests/run
 ```
 
 The full functional suite requires Borg and runs integration tests in private temporary local
-repositories. Terminal tests use `script` from util-linux. For mock-based tests alone, use `mise exec -- ./tests/run --unit`. CI runs the full
-suite for branch pushes, pull requests and release workflows.
+repositories. Terminal tests use `script` from util-linux. For mock-based tests alone, use
+`mise exec -- ./tests/run --unit`. CI runs the full suite for branch pushes, pull requests and
+release workflows.
 
 ### Maintenance automation
 
@@ -52,9 +55,9 @@ Actions settings.
 
 ## Install
 
-These installation examples download the published release. The remaining
-sections document the current development tree. Downloading and checking the
-checksum from the same release detects download corruption.
+These installation examples download the published release. The remaining sections document the
+current development tree. Downloading and checking the checksum from the same release detects
+download corruption.
 
 ### Manual
 
@@ -92,73 +95,104 @@ curl -fsSLo borg-backup "${release_url}/borg-backup" \
 
 ## Quick start
 
-Example `borg-backup` configuration file:
+Start in a checkout of the current development tree with Borg installed on `PATH`. Use a fresh shell
+without other `BORG_*` settings. The example creates a private local repository using
+[`borg-backup.conf.example`](borg-backup.conf.example), backs up files, and checks a restore. No
+root privileges or SSH server are required.
 
 ```bash
-# /etc/borg-backup.conf
-BORG_REPO="ssh://backup@example.com:22/./repo-hostname"
-BORG_PASSPHRASE="replace-with-a-strong-passphrase"
+(
+  set -e
+  export PATH="$PWD:$PATH"
+  work_dir=$(mktemp -d "${TMPDIR:-/tmp}/borg-demo.XXXXXXXX")
+  cp borg-backup.conf.example "$work_dir/backup.conf"
+  chmod 600 "$work_dir/backup.conf"
+  cd "$work_dir"
+  mkdir -p source/skipped restore
+  printf 'Hello from Borg!\n' > 'source/file with space'
+  printf 'do not archive this\n' > source/ignored
+  touch source/skipped/.NOBACKUP
+  printf 'tagged directory content\n' > source/skipped/ignored
 
-BORG_BASE_DIR="/var/lib/borg-backup"
-BORG_ARCHIVE_NAME="{hostname}-{now:%Y-%m-%dT%H:%M:%S}"
-BORG_COMPRESSION="zstd,6"
+  read -rsp 'Repository passphrase: ' BORG_PASSPHRASE
+  printf '\n'
+  export BORG_PASSPHRASE
 
-BORG_KEEP_YEARLY=5
-BORG_KEEP_MONTHLY=24
-BORG_KEEP_WEEKLY=52
-BORG_KEEP_DAILY=30
-BORG_KEEP_HOURLY=168
+  borg-backup -c "$work_dir/backup.conf" init
+  borg-backup -c "$work_dir/backup.conf" create+prune+check
+  borg-backup -c "$work_dir/backup.conf" list --short
+  archive=$(borg-backup -c "$work_dir/backup.conf" list --short)
+  test -n "$archive"
 
-BORG_PATHS=(
-  "/etc"
-  "/home"
-  "/var/www"
-)
+  cd "$work_dir/restore"
+  borg-backup -c "$work_dir/backup.conf" extract "$archive"
+  cmp "$work_dir/source/file with space" 'source/file with space'
+  test -f source/skipped/.NOBACKUP
+  test ! -e source/ignored
+  test ! -e source/skipped/ignored
+  cd "$work_dir"
 
-BORG_OPTIONS_CREATE=(
-  "--one-file-system"
-  "--exclude=/proc"
-  "--exclude=/sys"
-  "--exclude=/dev"
-  "--exclude=/run"
-  "--exclude=/tmp"
+  borg-backup -c "$work_dir/backup.conf" prune --dry-run --list
+  borg-backup -c "$work_dir/backup.conf" compact
+  printf 'Demo repository and restored files: %s\n' "$work_dir"
 )
 ```
 
-Initialize a repository, then run a normal backup cycle:
+This fresh repository contains one archive, so the example selects it automatically. For an existing
+repository, choose an archive name from `list --short`. `extract` writes into the current working
+directory. Restore to an empty directory and compare the files before relying on a backup. Run
+`compact` periodically to reclaim space after retention or archive deletion.
+
+### Remote repository over SSH
+
+For an SSH-backed job, adapt the configuration to your server and choose a unique job name. Set up a
+separate passphrase source and initialize the repository before the first backup.
 
 ```bash
-sudo borg-backup -c /etc/borg-backup.conf init
-sudo borg-backup -c /etc/borg-backup.conf create+prune+check
+BORG_REPO='ssh://backup@example.com:22/./repo-hostname'
+BORG_BASE_DIR='/var/lib/borg-backup'
+BORG_ENCRYPTION=repokey-blake2
+BORG_ARCHIVE_NAME='{hostname}-www-{now:%Y-%m-%dT%H:%M:%S}'
+BORG_OPTIONS_PRUNE=('--glob-archives={hostname}-www-*')
+BORG_PATHS=('/etc' '/var/www')
+BORG_OPTIONS_CREATE=('--one-file-system' '--exclude=/var/www/cache')
 ```
+
+The wrapper sources the configuration as trusted Bash code. Keep it accessible only to its owner
+(`chmod 600`) and in a directory that unauthorized users cannot modify. Store the passphrase
+separately from the configuration and key export. Backing up `/etc` includes configuration files
+that can contain credentials. Restrict repository access and make sure encryption and key recovery
+cover those files.
+
+The built-in create filters exclude `lost+found`, directories marked as caches and directories
+containing `.NOBACKUP`. Marker files are retained via `--keep-exclude-tags`. `--noflags` disables
+recording platform-specific file flags. Archive templates are evaluated by Borg. Use a job
+identifier to distinguish backups on the same host. Two runs in the same second can generate the
+same archive name, so allow a new second between runs using the same template.
 
 ## Progress output
 
-`compact`, `check` and `extract` show progress automatically when standard error
-is a terminal. Redirected and scheduled commands omit automatic progress. Use
-Borg's `--progress` (`-p`) to enable it explicitly, or `--warning`, `--error`
-or `--critical` to suppress the default progress display. The wrapper preserves
-Borg's diagnostics and exit code.
+`compact`, `check` and `extract` show progress automatically when standard error is a terminal.
+Redirected and scheduled commands omit automatic progress. Use Borg's `--progress` (`-p`) to enable
+it explicitly, or `--warning`, `--error` or `--critical` to suppress the default progress display.
+The wrapper preserves Borg's diagnostics and exit code.
 
 ## Backup cycles
 
-Use `create+prune`, `create+prune+check` or `prune+check` to run a sequence of
-operations on the configured repository. A cycle stops at the first nonzero
-Borg exit code, including warnings. Source paths are passed only to `create`.
-Use `--` before source paths that start with a dash.
+Use `create+prune`, `create+prune+check` or `prune+check` to run a sequence of operations on the
+configured repository. A cycle stops at the first nonzero Borg exit code, including warnings. Source
+paths are passed only to `create`. Use `--` before source paths that start with a dash.
 
 ```bash
 borg-backup -c /etc/borg-backup.conf create+prune+check --dry-run /etc
 ```
 
-A cycle accepts `-n` or `--dry-run`, which simulates both creation and retention.
-The final `check` performs an ordinary repository check. Use `-h` or `--help`
-for the wrapper's help. Other Borg options belong in the corresponding
-`BORG_OPTIONS_CREATE` and `BORG_OPTIONS_PRUNE` arrays. In cycle configurations,
-use complete long option names, with `--option=value` or a separate value, and
-individual short options with separate values. Combined short options, abbreviated
-long options, help, dry-run options and positional arguments in these arrays
-are rejected before any stage begins.
+A cycle accepts `-n` or `--dry-run`, which simulates both creation and retention. The final `check`
+performs an ordinary repository check. Use `-h` or `--help` for the wrapper's help. Other Borg
+options belong in the corresponding `BORG_OPTIONS_CREATE` and `BORG_OPTIONS_PRUNE` arrays. In cycle
+configurations, use complete long option names, with `--option=value` or a separate value, and
+individual short options with separate values. Combined short options, abbreviated long options,
+help, dry-run options and positional arguments in these arrays are rejected before any stage begins.
 
 ## Passphrase sources
 
@@ -168,22 +202,22 @@ Borg uses `BORG_PASSPHRASE` first (including an explicitly empty value), then `B
 then `BORG_PASSPHRASE_FD`. When all are unset, Borg can prompt interactively.
 
 For unattended jobs, use a command that obtains the passphrase from a private file or secret store.
-Borg runs this command directly and reads its stdout. Keep the passphrase out of command arguments.
-For example, store the passphrase in a file accessible only to the backup user (mode `0600`) and set:
+Borg runs this command directly and reads its stdout. Bash expands `${HOME}` in the configuration
+before Borg runs the command. Keep the passphrase out of command arguments. For example, store the
+passphrase in a file accessible only to the backup user (mode `0600`) and set:
 
 ```bash
-BORG_PASSCOMMAND='cat $HOME/.config/borg/passphrase'
+BORG_PASSCOMMAND="cat \"${HOME}/.config/borg/passphrase\""
 ```
 
-A file descriptor can provide the passphrase for a single Borg operation. When
-`BORG_PASSPHRASE_FD` is the selected source, backup cycles and `get-key` are rejected before the
-first step because they need credentials for more than one Borg process. Use `BORG_PASSCOMMAND`
-for these operations.
+A file descriptor can provide the passphrase for a single Borg operation. When `BORG_PASSPHRASE_FD`
+is the selected source, backup cycles and `get-key` are rejected before the first step because they
+need credentials for more than one Borg process. Use `BORG_PASSCOMMAND` for these operations.
 
 For a new encrypted repository, Borg also supports `BORG_NEW_PASSPHRASE` to set the initial
-passphrase. To deliberately initialize an unencrypted repository, set `BORG_ENCRYPTION=none`.
-The default remains `repokey-blake2`, including when the passphrase source is unset or empty.
-See Borg's [environment variables reference](https://borgbackup.readthedocs.io/en/1.4.0/usage/general.html#environment-variables).
+passphrase. To deliberately initialize an unencrypted repository, set `BORG_ENCRYPTION=none`. The
+default remains `repokey-blake2`, including when the passphrase source is unset or empty. See Borg's
+[environment variables reference](https://borgbackup.readthedocs.io/en/1.4.0/usage/general.html#environment-variables).
 
 ## Key export
 
@@ -199,9 +233,9 @@ optional-path `get-key` command in v1.1.0.
 
 ### Recover a key from a v1.1.0 report
 
-Older reports contain both the key and a plaintext passphrase. Treat the entire report as a
-secret. Work in a private directory and retain the original report until recovery is verified.
-Only extract the complete `BORG_KEY` block, bounded by the report's separator line:
+Older reports contain both the key and a plaintext passphrase. Treat the entire report as a secret.
+Work in a private directory and retain the original report until recovery is verified. Only extract
+the complete `BORG_KEY` block, bounded by the report's separator line:
 
 ```bash
 # Extract the key block from a legacy report.
@@ -241,13 +275,13 @@ file and compare its content before relying on the recovered key.
 ## Command targets and arguments
 
 `list` and `info` without an archive list or describe the configured repository. Use a name or
-`::name` to select an archive. `extract` requires an archive and accepts optional paths and patterns.
-`with-lock :: program argument ...` passes the program's arguments directly to Borg.
+`::name` to select an archive. `extract` requires an archive and accepts optional paths and
+patterns. `with-lock :: program argument ...` passes the program's arguments directly to Borg.
 
 Options on the command line that take values use `--option=value`. Place `--` before source or
 restore paths beginning with `-`. `create` archives the configured `BORG_PATHS` followed by paths on
-the command line. Use `-` for stdin content or `--paths-from-stdin` for a list of source paths.
-The wrapper uses the configured repository for all repository operations.
+the command line. Use `-` for stdin content or `--paths-from-stdin` for a list of source paths. The
+wrapper uses the configured repository for all repository operations.
 
 ## Configuration reference
 
@@ -256,31 +290,31 @@ option, the `BORG_CONFIG_FILE` environment variable, then `/etc/borg-backup.conf
 file is absent, configuration can come entirely from the environment. The repository location is
 required.
 
-| Setting | Default or purpose |
-| --- | --- |
-| `BORG_REPO` | Required repository location. |
-| `BORG_CONFIG_FILE` | `/etc/borg-backup.conf` |
-| `BORG_PASSPHRASE`, `BORG_PASSCOMMAND`, `BORG_PASSPHRASE_FD` | Borg's credential sources in precedence order. |
-| `BORG_ENCRYPTION` | `repokey-blake2` for `init`. |
-| `BORG_COMPRESSION` | `lz4` for `create` and `recreate`. |
-| `BORG_ARCHIVE_NAME` | `{now:%Y-%m-%dT%H:%M:%S}` |
-| `BORG_PATHS` | Empty Bash array of create sources. |
-| `BORG_OPTIONS_CREATE` | Empty Bash array of create options. |
-| `BORG_OPTIONS_PRUNE` | Empty Bash array of additional prune options and optional explicit retention rules. |
-| `BORG_OPTIONS_RECREATE` | Empty Bash array of recreate options. |
-| `BORG_KEEP_WITHIN` | Unset. An interval replacing generated periodic rules. |
-| `BORG_KEEP_HOURLY` | 168 hourly backups. |
-| `BORG_KEEP_DAILY` | 30 daily backups. |
-| `BORG_KEEP_WEEKLY` | 52 weekly backups. |
-| `BORG_KEEP_MONTHLY` | 24 monthly backups. |
-| `BORG_KEEP_YEARLY` | 5 yearly backups. |
-| `BORG_BASE_DIR` | Borg's default base directory unless set. |
-| `BORG_CONFIG_DIR` | `$BORG_BASE_DIR/config` if a base is set, otherwise Borg's default. |
-| `BORG_CACHE_DIR` | `$BORG_BASE_DIR/cache` if a base is set, otherwise Borg's default. |
-| `BORG_SECURITY_DIR` | `$BORG_BASE_DIR/security` if a base is set, otherwise Borg's default. |
-| `BORG_KEYS_DIR` | `$BORG_BASE_DIR/keys` if a base is set, otherwise Borg's default. |
-| `BORG_LOG_DIR` | `$BORG_BASE_DIR/logs` if a base is set, otherwise local logging is disabled. |
-| `BORG_LOG_FILE` | Timestamp and command name, within the log directory. |
+| Setting                                                     | Default or purpose                                                                  |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `BORG_REPO`                                                 | Required repository location.                                                       |
+| `BORG_CONFIG_FILE`                                          | `/etc/borg-backup.conf`                                                             |
+| `BORG_PASSPHRASE`, `BORG_PASSCOMMAND`, `BORG_PASSPHRASE_FD` | Borg's credential sources in precedence order.                                      |
+| `BORG_ENCRYPTION`                                           | `repokey-blake2` for `init`.                                                        |
+| `BORG_COMPRESSION`                                          | `lz4` for `create` and `recreate`.                                                  |
+| `BORG_ARCHIVE_NAME`                                         | `{now:%Y-%m-%dT%H:%M:%S}`                                                           |
+| `BORG_PATHS`                                                | Empty Bash array of create sources.                                                 |
+| `BORG_OPTIONS_CREATE`                                       | Empty Bash array of create options.                                                 |
+| `BORG_OPTIONS_PRUNE`                                        | Empty Bash array of additional prune options and optional explicit retention rules. |
+| `BORG_OPTIONS_RECREATE`                                     | Empty Bash array of recreate options.                                               |
+| `BORG_KEEP_WITHIN`                                          | Unset. An interval replacing generated periodic rules.                              |
+| `BORG_KEEP_HOURLY`                                          | 168 hourly backups.                                                                 |
+| `BORG_KEEP_DAILY`                                           | 30 daily backups.                                                                   |
+| `BORG_KEEP_WEEKLY`                                          | 52 weekly backups.                                                                  |
+| `BORG_KEEP_MONTHLY`                                         | 24 monthly backups.                                                                 |
+| `BORG_KEEP_YEARLY`                                          | 5 yearly backups.                                                                   |
+| `BORG_BASE_DIR`                                             | Borg's default base directory unless set.                                           |
+| `BORG_CONFIG_DIR`                                           | `$BORG_BASE_DIR/config` if a base is set, otherwise Borg's default.                 |
+| `BORG_CACHE_DIR`                                            | `$BORG_BASE_DIR/cache` if a base is set, otherwise Borg's default.                  |
+| `BORG_SECURITY_DIR`                                         | `$BORG_BASE_DIR/security` if a base is set, otherwise Borg's default.               |
+| `BORG_KEYS_DIR`                                             | `$BORG_BASE_DIR/keys` if a base is set, otherwise Borg's default.                   |
+| `BORG_LOG_DIR`                                              | `$BORG_BASE_DIR/logs` if a base is set, otherwise local logging is disabled.        |
+| `BORG_LOG_FILE`                                             | Timestamp and command name, within the log directory.                               |
 
 Borg settings passed through when set in the configuration file include `BORG_KEY_FILE`,
 `BORG_NEW_PASSPHRASE`, `BORG_RSH`, `BORG_REMOTE_PATH`, `BORG_HOSTNAME_IS_UNIQUE`,
@@ -289,8 +323,9 @@ variables for check, recreate, relocated and unencrypted repositories. Automatic
 `delete` is rejected. Other Borg environment settings must be explicitly exported from the
 configuration. See [Borg 1.4 usage](https://borgbackup.readthedocs.io/en/1.4.0/usage/general.html).
 
-Use Bash arrays for `BORG_PATHS` and all `BORG_OPTIONS_*` settings. A scalar is one argument,
-including any spaces. Arrays retain spaces and wildcard characters in each argument.
+Define Bash arrays in the configuration file for `BORG_PATHS` and all `BORG_OPTIONS_*` settings.
+Environment variables carry scalar strings. A scalar is one argument, including any spaces. Arrays
+retain spaces and wildcard characters within each argument.
 
 ## Retention rules
 
@@ -306,13 +341,13 @@ provided:
 | `BORG_KEEP_YEARLY`  | 5       |
 
 These rules count archives selected across the corresponding time buckets. For example,
-`BORG_KEEP_DAILY=7` keeps daily archives from up to seven days with backups.
-Setting `BORG_KEEP_WITHIN=30d` replaces all generated rules and keeps every archive created within
-the last 30 days. This period has no default. An explicit count of zero disables that rule.
+`BORG_KEEP_DAILY=7` keeps daily archives from up to seven days with backups. Setting
+`BORG_KEEP_WITHIN=30d` replaces all generated rules and keeps every archive created within the last
+30 days. This period has no default. An explicit count of zero disables that rule.
 
-To provide your own rules, put `--keep-*` options in `BORG_OPTIONS_PRUNE` or on the command line
-for a standalone `prune`. Only those rules are sent to Borg in this mode. Full long options
-accept `--keep-daily=7` or `--keep-daily 7`; short aliases take a separate value. Remove explicit
+To provide your own rules, put `--keep-*` options in `BORG_OPTIONS_PRUNE` or on the command line for
+a standalone `prune`. Only those rules are sent to Borg in this mode. Full long options accept
+`--keep-daily=7` or `--keep-daily 7`; short aliases take a separate value. Remove explicit
 `BORG_KEEP_*` settings when supplying manual rules. Conflicting, duplicate and empty rules are
 rejected before the backup cycle starts. Older versions added the generated defaults to manual
 rules; review the new behavior with `prune --dry-run`.
@@ -335,19 +370,19 @@ BORG_ARCHIVE_NAME='{hostname}-db-{now:%Y-%m-%dT%H:%M:%S}'
 BORG_OPTIONS_PRUNE=('--glob-archives={hostname}-db-*')
 ```
 
-Choose unique job identifiers and non-overlapping filters. Configure a filter for each job even
-when its archive name includes a prefix. Before changing archive names or retention settings,
-inspect the names already stored in the repository and review the dry run for each job.
+Choose unique job identifiers and non-overlapping filters. Configure a filter for each job even when
+its archive name includes a prefix. Before changing archive names or retention settings, inspect the
+names already stored in the repository and review the dry run for each job.
 
 ```bash
 borg-backup -c www.conf list --short
 borg-backup -c www.conf prune --dry-run
 ```
 
-Older archive names may lack a job identifier. Identify which job owns each older archive first.
-For example, if archives using the previous `{hostname}-{now:...}` naming convention are verified
-to belong to the website backup, make a private copy of its configuration called `legacy-www.conf`
-and set the filter for the old names.
+Older archive names may lack a job identifier. Identify which job owns each older archive first. For
+example, if archives using the previous `{hostname}-{now:...}` naming convention are verified to
+belong to the website backup, make a private copy of its configuration called `legacy-www.conf` and
+set the filter for the old names.
 
 ```bash
 BORG_OPTIONS_PRUNE=('--glob-archives={hostname}-20??-??-??T*')
@@ -361,49 +396,77 @@ borg-backup -c legacy-www.conf prune --dry-run
 
 ## Output and logs
 
-Borg's stdout and stderr are passed through to the caller. Wrapper diagnostics use stderr.
-The optional local wrapper log contains the operation summary (command, version, times and
-exit status). Capture Borg's complete diagnostics separately when needed.
+Borg's stdout and stderr are passed through to the caller. Wrapper diagnostics use stderr. The
+optional local wrapper log contains the operation summary (command, version, times and exit status).
+Capture Borg's complete diagnostics separately when needed.
 
 ```bash
 borg-backup -c /etc/borg-backup.conf create 2> backup.stderr
 ```
 
-Set `BORG_LOG_DIR` to place summaries in a chosen directory. Otherwise, when `BORG_BASE_DIR` is
-set, summaries are stored under its `logs` directory. When neither variable is set, summaries
-appear on stderr only. `BORG_LOG_FILE` selects a plain filename within that directory. The
-default is a timestamp and command name. Summaries are appended synchronously, including repeated
-runs with the same filename. New log directories use mode `0700` and log files use mode `0600`.
+Set `BORG_LOG_DIR` to place summaries in a chosen directory. Otherwise, when `BORG_BASE_DIR` is set,
+summaries are stored under its `logs` directory. When neither variable is set, summaries appear on
+stderr only. `BORG_LOG_FILE` selects a plain filename within that directory. The default is a
+timestamp and command name. Summaries are appended synchronously, including repeated runs with the
+same filename. New log directories use mode `0700` and log files use mode `0600`.
 
-An inaccessible log destination stops the operation before Borg runs. If writing the summary
-fails after a successful operation, the wrapper reports that separately and returns a nonzero
-status. If Borg also failed, its exit status is preserved.
+An inaccessible log destination stops the operation before Borg runs. If writing the summary fails
+after a successful operation, the wrapper reports that separately and returns a nonzero status. If
+Borg also failed, its exit status is preserved.
+
+## Migrating from v1.1.0
+
+The development tree changes several command-line and configuration contracts. These breaking
+changes require a major version increment under Semantic Versioning. Review existing jobs before
+upgrading to the next release.
+
+- **Delete.** Specify exactly one archive name or `::name`. Use `--dry-run`, `--list` and
+  `--verbose` to inspect the operation. Repository deletion, bulk selectors and `--force` are
+  unsupported.
+- **Streams and logs.** Borg consumes stdin directly, and stdout contains its data. Capture stderr
+  separately for diagnostics. Local wrapper logs contain private, appended summaries. Set
+  `BORG_LOG_FILE` to a plain filename within the log directory.
+- **Key export.** `get-key` requires a new destination file. The result is a raw Borg key export
+  with mode `0600`. Keep the passphrase separately and use the recovery instructions above for
+  legacy reports.
+- **Recreate.** Specify an archive or explicit `::` for all archives. Move intentionally selected
+  filters to `BORG_OPTIONS_RECREATE`. Existing `create` exclusions no longer apply.
+- **Retention.** `BORG_KEEP_WITHIN` is optional and replaces the generated period rules when set.
+  Manual `--keep-*` rules replace the generated defaults and cannot be mixed with explicit
+  `BORG_KEEP_*` variables. Filter retention to each archive series in a shared repository.
+- **Configuration.** `-c`, `BORG_CONFIG_FILE` and the default configuration are checked in that
+  order. An explicitly selected missing file is an error. Configuration is evaluated once per
+  invocation.
+- **Cycles.** CLI paths go only to `create`. Use `-n` or `--dry-run` to simulate creation and
+  retention, while `check` runs normally. Any nonzero stage status stops the cycle.
+- **Archive targets.** `list` and `info` without a name use the configured repository. Supply a name
+  or `::name` for an archive. `extract` requires an archive.
+
+Before publishing the new major version, review the supported versions table in
+[SECURITY.md](SECURITY.md) and decide how long the v1.x series will receive security fixes.
 
 ## Releases
 
-Prepare the release in a clean checkout of `main` with the `origin` remote. If your
-usual checkout contains local notes (such as `.ai/`), use a separate clean clone
-and keep the notes in your usual checkout.
+Prepare the release in a clean checkout of `main` with the `origin` remote. If your usual checkout
+contains local notes (such as `.ai/`), use a separate clean clone and keep the notes in your usual
+checkout.
 
-1. Add the new version, date and release notes to the top of `CHANGELOG.md`.
-   Use a stable version such as `2.0.0` and a heading of the form
-   `## [2.0.0] - YYYY-MM-DD`. Add the link reference `[2.0.0]` pointing to
-   `https://github.com/octivi/borg-backup-wrapper/releases/tag/v2.0.0`.
-2. Install the development tools and run the test suite. Validate the changelog
-   with `./scripts/release --check-changelog v2.0.0`.
-3. Run `./scripts/release v2.0.0` to update the installation examples to the new
-   version and `.sha256sum` filename, commit the README and changelog, and push
-   the commit and annotated tag together.
+1. Add the new version, date and release notes to the top of `CHANGELOG.md`. Use a stable version
+   such as `2.0.0` and a heading of the form `## [2.0.0] - YYYY-MM-DD`. Add the link reference
+   `[2.0.0]` pointing to `https://github.com/octivi/borg-backup-wrapper/releases/tag/v2.0.0`.
+2. Install the development tools and run the test suite. Validate the changelog with
+   `./scripts/release --check-changelog v2.0.0`.
+3. Run `./scripts/release v2.0.0` to update the installation examples to the new version and
+   `.sha256sum` filename, commit the README and changelog, and push the commit and annotated tag
+   together.
 
-The release script accepts staged or unstaged changelog changes. Commit or set
-aside all other edits before running it. If Git rejects the commit, tag or push,
-resolve the reported error and rerun the same command with the same tag. The
-script reuses the already prepared release commit and annotated tag when present.
+The release script accepts staged or unstaged changelog changes. Commit or set aside all other edits
+before running it. If Git rejects the commit, tag or push, resolve the reported error and rerun the
+same command with the same tag. The script reuses the already prepared release commit and annotated
+tag when present.
 
-The `--check-tag` and `--check-changelog` options perform local validation without
-making changes or publishing anything.
-
-
+The `--check-tag` and `--check-changelog` options perform local validation without making changes or
+publishing anything.
 
 ## Recreate archives
 
@@ -416,8 +479,7 @@ borg-backup -c /etc/borg-backup.conf recreate ::archive
 ```
 
 Recreate uses `BORG_COMPRESSION` with `--recompress=if-different`. This recompresses chunks using a
-different algorithm. To change only the compression level, explicitly request
-`--recompress=always`.
+different algorithm. To change only the compression level, explicitly request `--recompress=always`.
 
 Historical archives retain their contents by default. To intentionally apply filters, migrate the
 chosen options into the separate `BORG_OPTIONS_RECREATE` array, which defaults to empty. Express
@@ -428,7 +490,6 @@ filters; recreating with exclusions can permanently remove files from existing a
 ```bash
 BORG_OPTIONS_RECREATE=("--exclude=path/to/cache")
 ```
-
 
 ## Alternatives
 
