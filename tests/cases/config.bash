@@ -33,7 +33,7 @@ CONFIG
   assert_status 0
   mock_args 1
   assert_equal "${ARGS[0]}" list
-  assert_equal "${ARGS[-1]}" --short
+  assert_equal "${ARGS[-3]}" --short
   run_capture "${cmd[@]}" -c "${CONFIG}" create+prune+check
   assert_status 0
   assert_equal "$(<"${TEST_DIR}/count")" $'run\nrun'

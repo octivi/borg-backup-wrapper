@@ -203,6 +203,17 @@ file and compare its content before relying on the recovered key.
 )
 ```
 
+## Command targets and arguments
+
+`list` and `info` without an archive list or describe the configured repository. Use a name or
+`::name` to select an archive. `extract` requires an archive and accepts optional paths and patterns.
+`with-lock :: program argument ...` passes the program's arguments directly to Borg.
+
+Options on the command line that take values use `--option=value`. Place `--` before source or
+restore paths beginning with `-`. `create` archives the configured `BORG_PATHS` followed by paths on
+the command line. Use `-` for stdin content or `--paths-from-stdin` for a list of source paths.
+The wrapper uses the configured repository for all repository operations.
+
 ## Configuration arrays and environment
 
 Use Bash arrays for `BORG_PATHS`, `BORG_OPTIONS_CREATE` and `BORG_OPTIONS_PRUNE`.
