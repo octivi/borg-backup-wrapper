@@ -74,6 +74,7 @@
 #/   - BORG_KEEP_DAILY - defaults to keeping 30 daily archives
 #/   - BORG_KEEP_HOURLY - defaults to keeping 168 hourly archives
 #/   - Explicit --keep-* prune options replace generated rules; do not combine with BORG_KEEP_*
+#/   - Prune considers all repository archives unless a filter is configured, e.g. --glob-archives={hostname}-www-*
 #/   - BORG_PATHS - array paths to archive, defaults to () (empty array)
 #/   - and others, see http://borgbackup.readthedocs.io/en/stable/man_intro.html#environment-variables
 

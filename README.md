@@ -279,6 +279,48 @@ accept `--keep-daily=7` or `--keep-daily 7`; short aliases take a separate value
 rejected before the backup cycle starts. Older versions added the generated defaults to manual
 rules; review the new behavior with `prune --dry-run`.
 
+### Retention in a shared repository
+
+By default, `prune` considers every archive in the configured repository. For a shared repository,
+make the archive name and retention filter specific to each backup job. For example, a website
+backup configuration can use the following settings.
+
+```bash
+BORG_ARCHIVE_NAME='{hostname}-www-{now:%Y-%m-%dT%H:%M:%S}'
+BORG_OPTIONS_PRUNE=('--glob-archives={hostname}-www-*')
+```
+
+A database backup on the same host can use a separate configuration with its own prefix.
+
+```bash
+BORG_ARCHIVE_NAME='{hostname}-db-{now:%Y-%m-%dT%H:%M:%S}'
+BORG_OPTIONS_PRUNE=('--glob-archives={hostname}-db-*')
+```
+
+Choose unique job identifiers and non-overlapping filters. Configure a filter for each job even
+when its archive name includes a prefix. Before changing archive names or retention settings,
+inspect the names already stored in the repository and review the dry run for each job.
+
+```bash
+borg-backup -c www.conf list --short
+borg-backup -c www.conf prune --dry-run
+```
+
+Older archive names may lack a job identifier. Identify which job owns each older archive first.
+For example, if archives using the previous `{hostname}-{now:...}` naming convention are verified
+to belong to the website backup, make a private copy of its configuration called `legacy-www.conf`
+and set the filter for the old names.
+
+```bash
+BORG_OPTIONS_PRUNE=('--glob-archives={hostname}-20??-??-??T*')
+```
+
+Review the older series separately before applying its retention policy.
+
+```bash
+borg-backup -c legacy-www.conf prune --dry-run
+```
+
 ## Output and logs
 
 Borg's stdout and stderr are passed through to the caller. Wrapper diagnostics use stderr.
