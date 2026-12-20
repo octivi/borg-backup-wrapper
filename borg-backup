@@ -61,25 +61,24 @@
 #/   - BORG_PATHS - array paths to archive, defaults to () (empty array)
 #/   - and others, see http://borgbackup.readthedocs.io/en/stable/man_intro.html#environment-variables
 
-# >>> OBB:BEGIN variant=header
+# >>> OBB:BEGIN variant=header source=local version=local
 ################################################################################
 # Octivi Bash Boilerplate (OBB) Header
 # Part of Octivi Bash Boilerplate https://github.com/octivi/bash-boilerplate
 ################################################################################
 # Unofficial Bash "Strict Mode"
 # http://redsymbol.net/articles/unofficial-bash-strict-mode/
-set -euo pipefail
-# Define common constants regardless if they are used in the script
-__my_name="$(basename "${BASH_SOURCE[0]}")"
-readonly __my_name
-__my_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly __my_dir
-__my_path="${__my_dir}/${__my_name}"
-# shellcheck disable=SC2034
-readonly __my_path
-__my_args="$*"
-# shellcheck disable=SC2034
-readonly __my_args
+set -o errexit -o nounset -o pipefail
+# File constants are empty when running from stdin or with bash -c.
+if [[ -n ${BASH_SOURCE[0]:-} ]]; then
+  __my_name="${BASH_SOURCE[0]##*/}"
+  __my_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+  __my_dir="$(CDPATH='' cd -- "${__my_dir}" && pwd)"
+  __my_path="${__my_dir}/${__my_name}"
+else
+  __my_name='' __my_dir='' __my_path=''
+fi
+readonly __my_name __my_dir __my_path __my_args="$*"
 # Set IFS to just newline and tab
 IFS=$'\n\t'
 ################################################################################
@@ -531,110 +530,110 @@ readonly __c_error="${__c_red}"
 readonly __c_warning="${__c_yellow}"
 readonly __c_ok="${__c_green}"
 
-################################################################################
-# Print help message
-#
-# Usage: usage
-#
-# Outputs: Help message defined in the script code, prefixed with '#/'
-################################################################################
+# Print '#/' comments or fallback help to stderr, returning nonzero on failure.
+# Usage: usage [fallback_help]
 function usage() {
-  # __my_path is assigned in script that includes this library
-  # shellcheck disable=SC2154
-  printf "%b\n" "$(grep '^#/' "${__my_path}" | cut -c4-)" 1>&2
+  local help_text=''
+  if [[ -n ${__my_path:-} ]]; then
+    # Extract the help lines without their comment prefixes.
+    help_text="$(sed -n 's|^#/[[:blank:]]\{0,1\}||p' "${__my_path}")" || return
+  fi
+  help_text="${help_text:-${1:-}}"
+  if [[ -z ${help_text} ]]; then
+    printf 'Help unavailable: no help comments or fallback.\n' >&2
+    return 1
+  fi
+  printf '%s\n' "${help_text}" >&2
 }
 
-################################################################################
-# Output current timestamp in ISO 8601 format (2020-02-11T08:56:00+0000) to stdout
-#
+readonly __time_format='%Y-%m-%dT%H:%M:%S%z'
+
+# Print the current ISO 8601 timestamp (2020-02-11T08:56:00+0000) to stdout.
 # Usage: now
 #        echo "$(now)"
-#
-# Outputs: timestamp
-################################################################################
 function now() {
-  printf '%(%Y-%m-%dT%H:%M:%S%z)T' -1
+  printf "%(${__time_format})T" -1
 }
 
-################################################################################
-# Read lines from stdin and call a function for each line
-#
-# Usage: __read_stdin_lines <function_name>
-#
-# Outputs: None
-# Returns: 0 when stdin is piped and all calls succeed, 1 otherwise
-################################################################################
+# Call a function for each input line, including empty lines and a final line without LF.
+# Usage: __read_stdin_lines <function_name> [args ...]
+# Returns: 0 when all calls succeed, otherwise the last nonzero callback status.
 function __read_stdin_lines() {
-  local func="$1" line
+  local func="$1" line status=0
   shift
-  (($# == 0)) && [[ -p /dev/stdin ]] || return 1
-  # No arguments and stdin is opened, so read message from stdin and execute the function for each line
-  while read -r line; do "${func}" "${line}"; done
+  while IFS= read -r line || [[ -n ${line} ]]; do
+    "${func}" "$@" "${line}" || status=$?
+  done
+  return "${status}"
 }
 
-################################################################################
-# Output timestamp and message to stdout
-#
+# Print a timestamped message to stdout, joining literal arguments with single spaces.
+# With no arguments and piped stdin, print one message per input line.
 # Usage: echo "message to print on stdout" | print
 #        print [message to print on stdout]
-#
-# Outputs: timestamp and message
-################################################################################
 function print() {
-  __read_stdin_lines print "$@" && return
-  printf '%s %b\n' "$(now)" "$*"
+  local IFS=' '
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines print
+    return
+  fi
+  printf "%(${__time_format})T %s\n" -1 "$*"
 }
 
-################################################################################
-# Print error message to stderr
-#
+# Format a labelled message with the configured color and pass it to print.
+# Usage: __print_labelled <label> <color> [message ...]
+function __print_labelled() {
+  local label="$1" color="$2" IFS=' '
+  shift 2
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines __print_labelled "${label}" "${color}"
+    return
+  fi
+  if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then
+    print "${color}${label}: $*${__c_rst}"
+  else
+    print "${label}: $*"
+  fi
+}
+
+# Print a timestamped ERROR message to stderr.
 # Usage: echo "message to print on stderr" | error
 #        error [message to print on stderr]
-#
-# Outputs: message
-################################################################################
 function error() {
-  __read_stdin_lines error "$@" && return
-  if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_error}ERROR: $*${__c_rst}" 1>&2; else print "ERROR: $*" 1>&2; fi
+  __print_labelled ERROR "${__c_error}" "$@" >&2
 }
 
-################################################################################
-# Print warning message to stderr
-#
+# Print a timestamped WARN message to stderr.
 # Usage: echo "message to print on stderr" | warning
 #        warning [message to print on stderr]
-#
-# Outputs: message
-################################################################################
 function warning() {
-  __read_stdin_lines warning "$@" && return
-  if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_warning}WARN: $*${__c_rst}" 1>&2; else print "WARN: $*" 1>&2; fi
+  __print_labelled WARN "${__c_warning}" "$@" >&2
 }
 
-################################################################################
-# Print OK message to stdout
-#
+# Print a timestamped OK message to stdout.
 # Usage: echo "message to print on stdout" | ok
 #        ok [message to print on stdout]
-#
-# Outputs: message
-################################################################################
 function ok() {
-  __read_stdin_lines ok "$@" && return
-  if [[ -z ${NO_COLOR-} || -n ${FORCE_COLOR-} ]]; then print "${__c_ok}OK: $*${__c_rst}"; else print "OK: $*"; fi
+  __print_labelled OK "${__c_ok}" "$@"
 }
 
-################################################################################
-# Print a bigger header to stdout
-#
+# Print a three-line timestamped heading to stdout.
 # Usage: echo "header to print on stdout" | header
-#        header [header to print on stdout]
-#
-# Outputs: header
-################################################################################
+#        header [message to print on stdout]
 function header() {
-  __read_stdin_lines header "$@" && return
-  print "##########"; print "# $*"; print "##########"
+  if (($# == 0)) && [[ -p /dev/stdin ]]; then
+    __read_stdin_lines header
+    return
+  fi
+  local status=0 IFS=' '
+  # Preserve write failures even when subsequent lines succeed.
+  # shellcheck disable=SC2310
+  print "##########" || status=$?
+  # shellcheck disable=SC2310
+  print "# $*" || status=$?
+  # shellcheck disable=SC2310
+  print "##########" || status=$?
+  return "${status}"
 }
 
 ################################################################################
@@ -646,16 +645,18 @@ function header() {
 # Usage: spin [spinner_name, defaults to 'dots'] &
 #        spin_pid=$!
 #        # long-running commands here
-#        kill "${spin_pid}"; wait "${spin_pid}" 2>/dev/null
+#        stop_spin "${spin_pid}"
 #
-# Outputs: spinner animation
+# Outputs: spinner animation only when stdout and a controlling terminal are available
 ################################################################################
 function spin() {
+  [[ -t 1 ]] || return 0
+
   local spinner="${1:-dots}"
   local i=0
   local sp=''
   local n=0
-  local tty_fd=0
+  local status=0
   local locale="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
 
   if [[ ${locale^^} != *UTF-8* && ${locale^^} != *UTF8* ]]; then
@@ -672,116 +673,135 @@ function spin() {
   esac
 
   n=${#sp}
-  printf ' '
-  { exec {tty_fd}</dev/tty; } 2>/dev/null || return 0
-  while :; do
-    printf '\b%s' "${sp:i++%n:1}"
-    IFS= read -r -t 0.1 -u "${tty_fd}" || true
-  done
+  { : </dev/tty; } 2>/dev/null || return 0
+  # The <> <(:) redirection holds an empty private pipe open for reading and writing.
+  # read -t waits on that pipe without reaching EOF or consuming terminal input.
+  # This avoids a sleep process per frame. wait checks the substitution's exit status.
+  # shellcheck disable=SC2312
+  {
+    wait "$!" || return
+    printf ' ' || return
+    while :; do
+      printf '\b%s' "${sp:i++%n:1}" || return
+      status=0
+      IFS= read -r -t 0.1 || status=$?
+      (( status > 128 )) || return "${status}"
+    done
+  } <> <(:)
 }
 
 ################################################################################
-# Print an optional message and exit with either the given status or that of the most recent command
+# Stop a spinner started in the background by the calling shell
 #
+# Usage: stop_spin "${spin_pid}"
+# Returns: 0 on normal completion or SIGTERM, otherwise the child's exit status
+################################################################################
+function stop_spin() {
+  local spin_pid="${1:-}" status=0
+  [[ ${spin_pid} =~ ^[1-9][0-9]*$ ]] || return 2
+  # The spinner may have already exited (for example, without a terminal).
+  kill -TERM "${spin_pid}" 2>/dev/null || true
+  wait "${spin_pid}" 2>/dev/null || status=$?
+  case "${status}" in
+    0|143) return 0 ;;
+    *) return "${status}" ;;
+  esac
+}
+
+# Print an optional message and exit with the given or previous command status.
+# Messages go to stdout for status 0 and stderr for other statuses.
 # Based on https://mywiki.wooledge.org/BashFAQ/101
-#
 # Usage: some_command || die [status code] [message to print on exit]
 #        die [status code] [message to print on exit]
-#
-# Outputs: message
-################################################################################
 function die() {
-  # Get the exit code of the most recent command.
+  # Capture the previous command status before inspecting arguments.
   local ret=$?
 
-  # At least one argument and it is a number, use as an exit code
-  if (( $# > 0 )) && [[ $1 =~ ^[0-9]+$ ]]; then ret="$1"; shift; fi
+  if (( $# > 0 )) && [[ $1 =~ ^[0-9]+$ ]]; then
+    ret="$1"
+    shift
+  fi
 
-  # Still at least one argument, use all of them as a message
-  if (( $# > 0 )); then if (( ret != 0 )); then error "$*"; else print "$*"; fi; fi
+  if (( $# > 0 )); then
+    if [[ ! ${ret} =~ ^0+$ ]]; then
+      # Preserve the requested status even if printing fails.
+      # shellcheck disable=SC2310
+      error "$@" || :
+    else
+      # shellcheck disable=SC2310
+      print "$@" || ret=$?
+    fi
+  fi
   exit "${ret}"
 }
 
-################################################################################
-# Check if this instance of bash version is at least X.Y
-#
-# Usage: require_bash_version [major] [minor]
+# Return 0 if Bash meets the requested major and minor version, or 1 if it is older.
+# Usage: require_bash_version <major> <minor>
 #        require_bash_version 4 4 || die 2 "At least Bash 4.4 is required"
-#
-# Returns: 0 if bash version is at least required; 1 if bash version is older
-################################################################################
 function require_bash_version() {
   (( BASH_VERSINFO[0] > $1 || (BASH_VERSINFO[0] == $1 && BASH_VERSINFO[1] >= $2) ))
 }
 
-################################################################################
-# Check if required command is available
-#
-# Usage: require_command [required command] || die 2 "Cannot find 'X'. Install 'xxx' package"
-#        require_command [required command] || die 2
-#
-# Returns: 0 if required command is available; 1 if required command is not available
-################################################################################
+# Return 0 if the requested command can be found in PATH, or 1 if unavailable.
+# Usage: require_command <required command>
+#        require_command curl || die 2 "Cannot find 'curl'. Install 'curl' package"
+#        require_command curl || die 2
 function require_command() {
   type -P "$1" > /dev/null
 }
 
-################################################################################
-# Check if script is being run by root user
-#
+# Return 0 if the effective user is root, or 1 otherwise.
 # Usage: require_root || die 2 "This script must be run as root"
 #        require_root && die 2 "This script must not be run as root"
-#
-# Returns: 0 if being run as root; 1 if not being run as root
-################################################################################
 function require_root() {
   (( EUID == 0 ))
 }
 
-################################################################################
-# Check if script is piped
-#
+# Return 0 if stdout is not a terminal, including pipes and file redirection. Return 1 otherwise.
 # Usage: is_piped
-#
-# Returns: 0 if output is piped; 1 if output is not piped
-################################################################################
 function is_piped() {
   [[ ! -t 1 ]]
 }
 
-################################################################################
-# Check if script is sourced
-#
+# Return 0 if the current call stack contains a source frame, or 1 otherwise.
 # Usage: is_sourced
-#
-# Returns: 0 if being sourced; 1 if not being sourced
-#################################################################################
 function is_sourced() {
-  [[ "${BASH_SOURCE[0]}" != "$0" ]]
+  # Bash adds a source frame for both "source" and ".".
+  local frame
+  for frame in "${FUNCNAME[@]}"; do
+    if [[ ${frame} == source ]]; then
+      return 0
+    fi
+  done
+  return 1
 }
 
-################################################################################
-# Check if script is interactive
-#
+# Return 0 for an interactive shell or terminal stdin, or 1 otherwise.
 # Based on https://mywiki.wooledge.org/BashFAQ/109
-#
 # Usage: is_interactive
-#
-# Returns: 0 if interactive; 1 if not interactive
-#################################################################################
 function is_interactive() {
   [[ $- == *i* || -t 0 ]]
 }
 
 # Minimum supported Bash version for Octivi Bash Boilerplate is Bash 4.4
-require_bash_version 4 4 || { echo "At least Bash 4.4 is required"; is_sourced && return 2 || exit 2; }
+# shellcheck disable=SC2310
+if ! require_bash_version 4 4; then
+  echo "At least Bash 4.4 is required"
+  # shellcheck disable=SC2310
+  if is_sourced; then
+    return 2
+  fi
+  exit 2
+fi
 
-# Disable colors if script is piped
+# Disable colors when stdout is not a terminal.
+# shellcheck disable=SC2310
 if is_piped; then
   NO_COLOR=1
 fi
 
 # Run main only when executed directly; do nothing when sourced.
+# shellcheck disable=SC2310
 if ! is_sourced; then
   main "$@"
 fi
