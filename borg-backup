@@ -19,7 +19,8 @@
 #/   - path - paths to archive (required if BORG_PATHS is not set)
 #/
 #/ Arguments for command 'delete':
-#/   - archive - archive to delete (required)
+#/   - archive - one archive name or ::name (required)
+#/   - options: --dry-run, --list, --verbose
 #/
 #/ Arguments for command 'extract':
 #/   - archive - archive to extract (required)
@@ -107,6 +108,15 @@ function cleanup() {
 
 # ------------------------------------------------------------------------------
 # Clean up on script exit.
+# Normalize an explicit archive name within the configured repository.
+function archive_target() {
+  local name="${1#::}"
+  if [[ -z ${name} || ${name} == *::* || ${name} == *[{}]* || ${name} == */* || ${name} == -* ]]; then
+    die 2 "Invalid archive name"
+  fi
+  printf '::%s' "${name}"
+}
+
 function main() {
   trap cleanup EXIT
 
@@ -216,11 +226,6 @@ if [[ "${COMMAND}" == "get-key" && $# -gt 1 ]]; then
 fi
 
 if [[ "${COMMAND}" == "create" && $# -lt 1 && ${#BORG_PATHS[@]} -eq 0 ]]; then
-  usage
-  die 2
-fi
-
-if [[ "${COMMAND}" == "delete" && $# -lt 1 ]]; then
   usage
   die 2
 fi
@@ -356,11 +361,24 @@ case "${COMMAND}" in
       )
     ;;
   delete)
-    BORG=(
-      delete
-      --show-rc
-      --stats
-      )
+    local target='' arg dry_run=false
+    BORG=(delete --show-rc)
+    for arg in "$@"; do
+      case "${arg}" in
+        -n|--dry-run) dry_run=true; BORG+=("${arg}") ;;
+        --list|-v|--verbose|--info) BORG+=("${arg}") ;;
+        -*) die 2 "Unsupported delete option" ;;
+        *)
+          [[ -z ${target} ]] || die 2 "Delete requires exactly one archive"
+          target="$(archive_target "${arg}")" || die 2
+          ;;
+      esac
+    done
+    [[ -n ${target} ]] || die 2 "Delete requires exactly one archive"
+    [[ -z ${BORG_DELETE_I_KNOW_WHAT_I_AM_DOING:-} ]] || die 2 "Automatic delete confirmation is unsupported"
+    ${dry_run} || BORG+=(--stats)
+    BORG+=("${target}")
+    set --
     ;;
   extract)
     BORG=(
