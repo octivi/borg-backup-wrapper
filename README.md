@@ -16,6 +16,17 @@ BorgBackup is an excellent archiver offering deduplication, compression, and enc
 - `borg` installed and available in `PATH`.
 - [Octivi Bash Boilerplate (OBB)](https://github.com/octivi/bash-boilerplate) is embedded in the `borg-backup` script, so no separate OBB installation is required.
 
+## Developer tools
+
+Install the pinned development tools with [mise](https://mise.jdx.dev/).
+
+```bash
+mise install
+mise exec -- borg --version
+```
+
+The installed wrapper uses `borg` from `PATH` and has no runtime dependency on mise.
+
 ## Install
 
 ### Manual
