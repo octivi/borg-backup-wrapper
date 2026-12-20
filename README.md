@@ -183,6 +183,13 @@ file and compare its content before relying on the recovered key.
 )
 ```
 
+## Configuration arrays and environment
+
+Use Bash arrays for `BORG_PATHS`, `BORG_OPTIONS_CREATE` and `BORG_OPTIONS_PRUNE`.
+A scalar is one argument, including any spaces. The wrapper exports its supported scalar Borg
+settings, including `BORG_RSH`, `BORG_EXIT_CODES` and `TMPDIR`. For other environment settings
+from Borg's documentation, use an explicit `export` in the configuration file.
+
 ## Output and logs
 
 Borg's stdout and stderr are passed through to the caller. Wrapper diagnostics use stderr.

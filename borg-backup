@@ -180,9 +180,7 @@ function main() {
 function run_stage() (
   local COMMAND="$1"
   shift
-if [[ ! -v BORG_PATHS ]]; then
-  BORG_PATHS=()
-fi
+BORG_PATHS=("${BORG_PATHS[@]}")
 
 if [[ ! -v BORG_REPO || ! -v BORG_PASSPHRASE ]]; then
   usage
@@ -205,9 +203,7 @@ fi
 
 # Defaults
 BORG_ARCHIVE_NAME="${BORG_ARCHIVE_NAME:-{now:%Y-%m-%dT%H:%M:%S}}"
-if [[ ! -v BORG_OPTIONS_CREATE ]]; then
-  BORG_OPTIONS_CREATE=()
-fi
+BORG_OPTIONS_CREATE=("${BORG_OPTIONS_CREATE[@]}")
 BORG_COMPRESSION="${BORG_COMPRESSION:-lz4}"
 BORG_ENCRYPTION="${BORG_ENCRYPTION:-repokey-blake2}"
 
@@ -240,9 +236,7 @@ else
   fi
 fi
 
-if [[ ! -v BORG_OPTIONS_PRUNE ]]; then
-  BORG_OPTIONS_PRUNE=()
-fi
+BORG_OPTIONS_PRUNE=("${BORG_OPTIONS_PRUNE[@]}")
 if [[ -v BORG_KEEP_WITHIN ]]; then
   BORG_OPTIONS_PRUNE+=("--keep-within=${BORG_KEEP_WITHIN}")
 else
@@ -257,34 +251,16 @@ else
   BORG_OPTIONS_PRUNE+=("--keep-monthly=${BORG_KEEP_MONTHLY}")
   BORG_OPTIONS_PRUNE+=("--keep-yearly=${BORG_KEEP_YEARLY}")
 fi
-TIMEFORMAT='
-Duration: %3lR'
-
-# General
-export BORG_REPO
-export BORG_PASSPHRASE
-
-[[ -v BORG_HOSTNAME_IS_UNIQUE ]] && export BORG_HOSTNAME_IS_UNIQUE
-[[ -v BORG_LOGGING_CONF ]] && export BORG_LOGGING_CONF
-[[ -v BORG_RSH ]] && export BORG_RSH
-[[ -v BORG_REMOTE_PATH ]] && export BORG_REMOTE_PATH
-[[ -v BORG_FILES_CACHE_TTL ]] && export BORG_FILES_CACHE_TTL
-
-# Some automatic "answers" (if set, they automatically answer confirmation questions)
-[[ -v BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK ]] && export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK
-[[ -v BORG_RELOCATED_REPO_ACCESS_IS_OK ]] && export BORG_RELOCATED_REPO_ACCESS_IS_OK
-[[ -v BORG_CHECK_I_KNOW_WHAT_I_AM_DOING ]] && export BORG_CHECK_I_KNOW_WHAT_I_AM_DOING
-[[ -v BORG_DELETE_I_KNOW_WHAT_I_AM_DOING ]] && export BORG_DELETE_I_KNOW_WHAT_I_AM_DOING
-[[ -v BORG_RECREATE_I_KNOW_WHAT_I_AM_DOING ]] && export BORG_RECREATE_I_KNOW_WHAT_I_AM_DOING
-
-# Directories and files
-[[ -v BORG_BASE_DIR ]] && export BORG_BASE_DIR
-[[ -v BORG_CACHE_DIR ]] && export BORG_CACHE_DIR
-[[ -v BORG_CONFIG_DIR ]] && export BORG_CONFIG_DIR
-[[ -v BORG_SECURITY_DIR ]] && export BORG_SECURITY_DIR
-[[ -v BORG_KEYS_DIR ]] && export BORG_KEYS_DIR
-[[ -v BORG_KEY_FILE ]] && export BORG_KEY_FILE
-[[ -v TMPDIR ]] && export TMPDIR
+# Export the supported scalar Borg settings. Arrays remain in the wrapper.
+local borg_var
+for borg_var in BORG_REPO BORG_PASSPHRASE BORG_HOSTNAME_IS_UNIQUE BORG_LOGGING_CONF \
+  BORG_RSH BORG_REMOTE_PATH BORG_FILES_CACHE_TTL BORG_EXIT_CODES \
+  BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK BORG_RELOCATED_REPO_ACCESS_IS_OK \
+  BORG_CHECK_I_KNOW_WHAT_I_AM_DOING BORG_DELETE_I_KNOW_WHAT_I_AM_DOING \
+  BORG_RECREATE_I_KNOW_WHAT_I_AM_DOING BORG_BASE_DIR BORG_CACHE_DIR BORG_CONFIG_DIR \
+  BORG_SECURITY_DIR BORG_KEYS_DIR BORG_KEY_FILE TMPDIR; do
+  if [[ -v ${borg_var} ]]; then export "${borg_var?}"; fi
+done
 
 case "${COMMAND}" in
   break-lock)
@@ -315,9 +291,9 @@ case "${COMMAND}" in
       --exclude-if-present .NOBACKUP
       --keep-exclude-tags
       --noflags
-      ${BORG_OPTIONS_CREATE[@]+"${BORG_OPTIONS_CREATE[@]}"}
+      "${BORG_OPTIONS_CREATE[@]}"
       "::${BORG_ARCHIVE_NAME}"
-      ${BORG_PATHS[@]+"${BORG_PATHS[@]}"}
+      "${BORG_PATHS[@]}"
       )
     ;;
   check)
@@ -383,7 +359,7 @@ case "${COMMAND}" in
       --stats
       --list
       --verbose
-      ${BORG_OPTIONS_PRUNE[@]+"${BORG_OPTIONS_PRUNE[@]}"}
+      "${BORG_OPTIONS_PRUNE[@]}"
       )
     ;;
   recreate)
