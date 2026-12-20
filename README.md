@@ -457,11 +457,11 @@ checkout.
 2. Install the development tools and run the test suite. Validate the changelog with
    `./scripts/release --check-changelog v2.0.0`.
 3. Run `./scripts/release v2.0.0` to update the installation examples to the new version and
-   `.sha256sum` filename, commit the README and changelog, and push the commit and annotated tag
+   `.sha256sum` filename, format the README and changelog using `scripts/prettify`, commit both files, and push the commit and annotated tag
    together.
 
 The release script accepts staged or unstaged changelog changes. Commit or set aside all other edits
-before running it. If Git rejects the commit, tag or push, resolve the reported error and rerun the
+before running it. If formatting, committing, tagging or pushing fails, resolve the reported error and rerun the
 same command with the same tag. The script reuses the already prepared release commit and annotated
 tag when present.
 

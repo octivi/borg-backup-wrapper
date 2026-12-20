@@ -51,7 +51,7 @@ jobs:
       - name: Install test tools using mise
         uses: jdx/mise-action@v5
         with:
-          install_args: borg jq
+          install_args: borg jq prettier
 
       - name: Run functional tests
         run: ./tests/run

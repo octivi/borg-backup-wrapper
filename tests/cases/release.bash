@@ -10,7 +10,7 @@
 
 # Keep the release tests independent of all user Git settings and remotes.
 release_env() {
-  env -i "HOME=${TEST_DIR}/home" PATH=/usr/bin:/bin LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"
+  env -i "HOME=${TEST_DIR}/home" PATH="${PATH}" LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@"
 }
 
 release_capture() {
@@ -27,8 +27,8 @@ init_release_test_repository() {
   release_env git config user.email 'release@example.invalid'
   release_env git remote add origin "${root}/origin.git"
   mkdir scripts
-  cp -- "${__my_dir}/../scripts/release" scripts/
-  cp -- "${__my_dir}/../README.md" "${WRAPPER}" .
+  cp -- "${__my_dir}/../scripts/"{release,prettify} scripts/
+  cp -- "${__my_dir}/../README.md" "${__my_dir}/../.prettierrc.yml" "${WRAPPER}" .
   printf '# Changelog\n' > CHANGELOG.md
   release_env git add .
   release_env git commit --quiet -m 'Initial commit'
@@ -171,14 +171,16 @@ prepare_release_fixture() {
 [1.2.2]: https://github.com/octivi/borg-backup-wrapper/releases/tag/v1.2.2
 NOTES
   # Keep the expected release contents outside the working tree.
+  ./scripts/prettify CHANGELOG.md > /dev/null
   cp -- CHANGELOG.md "${1}/expected-changelog"
-  sed -e '/^release_version=/s/=.*/=1.2.3/' \
+  # pipefail also propagates a failed sed.
+  # shellcheck disable=SC2312
+  sed -E -e '/^release_version=/s/=.*/=1.2.3/' \
     -e '/^    release_version:/s/: .*/: 1.2.3/' \
     -e '/^  && curl -fsSLo borg-backup\.sha256 /s/borg-backup\.sha256/borg-backup.sha256sum/g' \
     -e '/^  && printf .* cmp -s - borg-backup\.sha256 /s/borg-backup\.sha256/borg-backup.sha256sum/' \
-    -e '/^    checksum: .*\/borg-backup\.sha256/s/borg-backup\.sha256$/borg-backup.sha256sum/' \
-    -e "/^    checksum: .*\/borg-backup\.sha256'/s/borg-backup\.sha256'/borg-backup.sha256sum'/" \
-    README.md > "${1}/expected-readme"
+    -e '/^    checksum: /s/borg-backup\.sha256([^[:alnum:]]|$)/borg-backup.sha256sum\1/' \
+    README.md | prettier --stdin-filepath README.md > "${1}/expected-readme"
 }
 
 assert_release_refused() {
@@ -218,7 +220,7 @@ assert_release_published() {
   actual=$(set -e; release_env git diff-tree --name-only --no-commit-id -r HEAD -- . ':(exclude)README.md' ':(exclude)CHANGELOG.md')
   assert_equal "${actual}" ''
   assert_contains README.md 'borg-backup.sha256sum'
-  assert_contains README.md "checksum: 'sha256:{{ release_url }}/borg-backup.sha256sum'"
+  assert_contains README.md 'checksum: "sha256:{{ release_url }}/borg-backup.sha256sum"'
 }
 
 test_valid_release_changelog() {
@@ -317,6 +319,27 @@ test_release_unrelated_changes() {
   rmdir .git/borg-backup-wrapper-release.lock
 }
 
+test_retry_after_formatting_release_files() {
+  local root="${TEST_DIR}" actual
+  prepare_release_fixture "${root}"
+  printf '\n## Formatting test\n\n-    Example.\n' >> README.md
+  release_env git add README.md
+  release_env git commit --quiet -m 'Unformatted README'
+  printf '\n## Formatting test\n\n- Example.\n' >> "${root}/expected-readme"
+  sed -i 's/^- <!-- Issue context/-    <!-- Issue context/' CHANGELOG.md
+  release_env git add CHANGELOG.md
+  printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-commit
+  chmod +x .git/hooks/pre-commit
+  release_capture v1.2.3
+  assert_status 1
+  assert_contains "${TEST_DIR}/stderr" 'Commit failed'
+  actual=$(set -e; release_env git status --short -- CHANGELOG.md)
+  assert_equal "${actual}" 'MM CHANGELOG.md'
+  cmp -s -- README.md "${root}/expected-readme" || fail 'README was not formatted'
+  rm -- .git/hooks/pre-commit
+  assert_release_published "${root}"
+}
+
 test_retry_after_failed_tag() {
   local root="${TEST_DIR}" commit actual
   prepare_release_fixture "${root}"
@@ -407,6 +430,7 @@ run_test test_valid_release_changelog
 run_test test_partially_staged_changelog
 run_test test_release_pending_readme
 run_test test_release_unrelated_changes
+run_test test_retry_after_formatting_release_files
 run_test test_retry_after_failed_tag
 run_test test_existing_tag_validation
 run_test test_retry_after_rejected_push
