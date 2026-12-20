@@ -219,6 +219,31 @@ making changes or publishing anything.
 
 
 
+## Recreate archives
+
+`recreate` requires an archive name (`archive` or `::archive`) or an explicit `::` to process all
+archives in the configured repository. First inspect the operation with a dry run:
+
+```bash
+borg-backup -c /etc/borg-backup.conf recreate --dry-run --list --verbose ::archive
+borg-backup -c /etc/borg-backup.conf recreate ::archive
+```
+
+Recreate uses `BORG_COMPRESSION` with `--recompress=if-different`. This recompresses chunks using a
+different algorithm. To change only the compression level, explicitly request
+`--recompress=always`.
+
+Historical archives retain their contents by default. To intentionally apply filters, migrate the
+chosen options into the separate `BORG_OPTIONS_RECREATE` array, which defaults to empty. Express
+options that take values using `--option=value` in the configuration and on the command line. Paths
+following the archive restrict the resulting contents. Review the dry run carefully before applying
+filters; recreating with exclusions can permanently remove files from existing archives.
+
+```bash
+BORG_OPTIONS_RECREATE=("--exclude=path/to/cache")
+```
+
+
 ## Alternatives
 
 - [Borgmatic](https://github.com/borgmatic-collective/borgmatic)

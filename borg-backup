@@ -32,6 +32,10 @@
 #/   - path - write the Borg key export to a new file (required, mode 0600)
 #/     Keep the passphrase separately.
 #/
+#/ Arguments for command 'recreate':
+#/   - archive - one archive name, ::name or :: for the entire configured repository (required)
+#/   - options with values use --option=value; paths after the archive limit its contents
+#/
 #/ Arguments for command 'list':
 #/   - archive - archive to list (required)
 #/
@@ -42,7 +46,8 @@
 #/
 #/ Optional environmental variables:
 #/   - OBB_LIB_PATH - path to Octivi Bash Boilerplate library, defaults to '/usr/local/share/octivi-bash-boilerplate'
-#/   - BORG_OPTIONS_CREATE - array of additional options to 'create' and 'recreate' commands, defaults to () (empty array)
+#/   - BORG_OPTIONS_CREATE - array of additional options to 'create', defaults to ()
+#/   - BORG_OPTIONS_RECREATE - array of additional options to 'recreate', defaults to ()
 #/   - BORG_OPTIONS_PRUNE - array of additional options to 'prune' command, defaults to () (empty array)
 #/   - BORG_COMPRESSION - defaults to 'lz4'
 #/   - BORG_ENCRYPTION - defaults to 'repokey-blake2'
@@ -382,18 +387,48 @@ case "${COMMAND}" in
       )
     ;;
   recreate)
-    BORG=(
-      recreate
-      --show-rc
-      --stats
-      --compression "${BORG_COMPRESSION}"
-      --recompress
-      --exclude lost+found
-      --exclude-caches
-      --exclude-if-present .NOBACKUP
-      --keep-exclude-tags
-      ${BORG_OPTIONS_CREATE[@]+"${BORG_OPTIONS_CREATE[@]}"}
-      )
+    local target='' arg dry_run=false positional=false
+    local -a paths=()
+    BORG=(recreate --show-rc --compression "${BORG_COMPRESSION}" --recompress=if-different)
+    if ! declare -p BORG_OPTIONS_RECREATE > /dev/null 2>&1; then
+      BORG_OPTIONS_RECREATE=()
+    fi
+    for arg in "${BORG_OPTIONS_RECREATE[@]}"; do
+      case "${arg}" in
+        --|-) die 2 "Recreate configuration requires options with attached values" ;;
+        -*) BORG+=("${arg}") ;;
+        *) die 2 "Recreate configuration requires options with attached values" ;;
+      esac
+    done
+    for arg in "$@"; do
+      if ! ${positional}; then
+        case "${arg}" in
+          --) positional=true; continue ;;
+          -*) BORG+=("${arg}"); continue ;;
+          *) ;;
+        esac
+      fi
+      if [[ -z ${target} ]]; then
+        if [[ ${arg} == :: ]]; then
+          target=::
+        else
+          target="$(set -e; archive_target "${arg}")"
+        fi
+      else
+        paths+=("${arg}")
+      fi
+    done
+    [[ -n ${target} ]] || die 2 "Recreate requires an archive or ::"
+    for arg in "${BORG[@]}"; do
+      case "${arg}" in
+        -n|--dry-run) dry_run=true ;;
+        *) ;;
+      esac
+    done
+    ${dry_run} || BORG+=(--stats)
+    # Delimit the repository or archive so incomplete options cannot consume it.
+    BORG+=(-- "${target}" "${paths[@]}")
+    set --
     ;;
   with-lock)
     BORG=(
