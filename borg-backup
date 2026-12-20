@@ -129,7 +129,6 @@ function archive_target() {
   printf '::%s' "${name}"
 }
 
-
 # Resolve the selected configuration without searching PATH for bare filenames.
 function config_path() {
   local path="$1" explicit="$2"
@@ -203,10 +202,9 @@ function write_summary() {
   return "${status}"
 }
 
-
-# Restrict cycle configuration to complete, unambiguous options. A separate value
+# Validate complete, unambiguous stage options. A separate value
 # must not be another option; use --option=value for values starting with a dash.
-function validate_cycle_options() {
+function validate_stage_options() {
   local stage="$1" arg option capture_prune=false target_seen=false
   shift
   if [[ ${stage} == prune-cli ]]; then
@@ -270,7 +268,6 @@ function validate_cycle_options() {
     esac
   done
 }
-
 
 # Retention values are checked before any stage of a backup cycle can run.
 function validate_retention_value() {
@@ -349,6 +346,67 @@ function prepare_retention() {
   fi
 }
 
+function configure_borg() {
+  BORG_PATHS=("${BORG_PATHS[@]}")
+  # Defaults
+  local -r default_archive_name='{now:%Y-%m-%dT%H:%M:%S}'
+  BORG_ARCHIVE_NAME="${BORG_ARCHIVE_NAME:-${default_archive_name}}"
+  BORG_OPTIONS_CREATE=("${BORG_OPTIONS_CREATE[@]}")
+  BORG_COMPRESSION="${BORG_COMPRESSION:-lz4}"
+  BORG_ENCRYPTION="${BORG_ENCRYPTION:-repokey-blake2}"
+
+  if [[ -v BORG_BASE_DIR ]]; then
+    BORG_CONFIG_DIR="${BORG_CONFIG_DIR:-${BORG_BASE_DIR}/config}"
+    BORG_CACHE_DIR="${BORG_CACHE_DIR:-${BORG_BASE_DIR}/cache}"
+    BORG_SECURITY_DIR="${BORG_SECURITY_DIR:-${BORG_BASE_DIR}/security}"
+    BORG_KEYS_DIR="${BORG_KEYS_DIR:-${BORG_BASE_DIR}/keys}"
+  fi
+
+  # Export the supported scalar Borg settings. Arrays remain in the wrapper.
+  local borg_var
+  for borg_var in BORG_REPO BORG_PASSPHRASE BORG_PASSCOMMAND BORG_PASSPHRASE_FD BORG_NEW_PASSPHRASE \
+    BORG_HOSTNAME_IS_UNIQUE BORG_LOGGING_CONF \
+    BORG_RSH BORG_REMOTE_PATH BORG_FILES_CACHE_TTL BORG_EXIT_CODES \
+    BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK BORG_RELOCATED_REPO_ACCESS_IS_OK \
+    BORG_CHECK_I_KNOW_WHAT_I_AM_DOING BORG_DELETE_I_KNOW_WHAT_I_AM_DOING \
+    BORG_RECREATE_I_KNOW_WHAT_I_AM_DOING BORG_BASE_DIR BORG_CACHE_DIR BORG_CONFIG_DIR \
+    BORG_SECURITY_DIR BORG_KEYS_DIR BORG_KEY_FILE TMPDIR; do
+    if [[ -v ${borg_var} ]]; then export "${borg_var?}"; fi
+  done
+}
+
+function parse_cycle_arguments() {
+  local first_stage="$1" arg paths_only=false
+  shift
+  for arg in "$@"; do
+    if ! ${paths_only}; then
+      case "${arg}" in
+        -h|--help) usage; exit 0 ;;
+        -n|--dry-run) wrapper_dry_run=true; continue ;;
+        --) paths_only=true; continue ;;
+        -) ;;
+        -*) die 2 "Unsupported cycle option; use -n, --dry-run or -- before paths" ;;
+        *) ;;
+      esac
+    fi
+    [[ ${first_stage} == create ]] || die 2 "This cycle accepts no source paths"
+    wrapper_cycle_paths+=("${arg}")
+  done
+}
+
+function validate_configuration() {
+  [[ -n ${BORG_REPO:-} ]] || die 2 "BORG_REPO is required"
+  if [[ -v BORG_PASSPHRASE_FD && ! -v BORG_PASSPHRASE && ! -v BORG_PASSCOMMAND ]] &&
+    { ${wrapper_cycle} || [[ ${wrapper_command} == get-key ]]; }; then
+    die 2 "BORG_PASSPHRASE_FD cannot be used with cycles or get-key; use BORG_PASSCOMMAND."
+  fi
+  local wrapper_var
+  for wrapper_var in BORG_BASE_DIR BORG_CONFIG_DIR BORG_CACHE_DIR BORG_SECURITY_DIR BORG_KEYS_DIR BORG_LOG_DIR TMPDIR; do
+    if [[ -v ${wrapper_var} && -z ${!wrapper_var} ]]; then
+      die 2 "Empty directory setting: ${wrapper_var}"
+    fi
+  done
+}
 
 function main() {
   local wrapper_config="${BORG_CONFIG_FILE-/etc/borg-backup.conf}" wrapper_explicit=false opt
@@ -374,24 +432,11 @@ function main() {
       wrapper_stages=("${wrapper_command}") ;;
     *) die 2 "Unknown command" ;;
   esac
-  local wrapper_cycle=false wrapper_dry_run=false wrapper_paths_only=false wrapper_arg
+  local wrapper_cycle=false wrapper_dry_run=false
   local -a wrapper_cycle_paths=()
   if (( ${#wrapper_stages[@]} > 1 )); then
     wrapper_cycle=true
-    for wrapper_arg in "${wrapper_args[@]}"; do
-      if ! ${wrapper_paths_only}; then
-        case "${wrapper_arg}" in
-          -h|--help) usage; return 0 ;;
-          -n|--dry-run) wrapper_dry_run=true; continue ;;
-          --) wrapper_paths_only=true; continue ;;
-          -) ;;
-          -*) die 2 "Unsupported cycle option; use -n, --dry-run or -- before paths" ;;
-          *) ;;
-        esac
-      fi
-      [[ ${wrapper_stages[0]} == create ]] || die 2 "This cycle accepts no source paths"
-      wrapper_cycle_paths+=("${wrapper_arg}")
-    done
+    parse_cycle_arguments "${wrapper_stages[0]}" "${wrapper_args[@]}"
   fi
   type -P borg > /dev/null || die 2 "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
   wrapper_config="$(set -e; config_path "${wrapper_config}" "${wrapper_explicit}")"
@@ -400,31 +445,29 @@ function main() {
     # shellcheck disable=SC1090
     source "${wrapper_config}"
   fi
-  [[ -n ${BORG_REPO:-} ]] || die 2 "BORG_REPO is required"
-  if [[ -v BORG_PASSPHRASE_FD && ! -v BORG_PASSPHRASE && ! -v BORG_PASSCOMMAND ]] &&
-    { ${wrapper_cycle} || [[ ${wrapper_command} == get-key ]]; }; then
-    die 2 "BORG_PASSPHRASE_FD cannot be used with cycles or get-key; use BORG_PASSCOMMAND."
-  fi
-  local wrapper_var wrapper_stage
-  for wrapper_var in BORG_BASE_DIR BORG_CONFIG_DIR BORG_CACHE_DIR BORG_SECURITY_DIR BORG_KEYS_DIR BORG_LOG_DIR TMPDIR; do
-    if [[ -v ${wrapper_var} && -z ${!wrapper_var} ]]; then
-      die 2 "Empty directory setting: ${wrapper_var}"
-    fi
-  done
+  validate_configuration
+  local wrapper_stage
   local -a wrapper_prune_options=()
-  if ${wrapper_cycle}; then
-    if [[ ${wrapper_stages[0]} == create ]]; then
-      validate_cycle_options create "${BORG_OPTIONS_CREATE[@]}"
+  if ${wrapper_cycle} && [[ ${wrapper_stages[0]} == create ]]; then
+    validate_stage_options create "${BORG_OPTIONS_CREATE[@]}"
+  fi
+  if ${wrapper_cycle} || [[ ${wrapper_command} == prune ]]; then
+    validate_stage_options prune "${BORG_OPTIONS_PRUNE[@]}"
+    if ! ${wrapper_cycle}; then
+      validate_stage_options prune-cli "${wrapper_args[@]}"
     fi
-    validate_cycle_options prune "${BORG_OPTIONS_PRUNE[@]}"
-    prepare_retention
-  elif [[ ${wrapper_command} == prune ]]; then
-    validate_cycle_options prune "${BORG_OPTIONS_PRUNE[@]}"
-    validate_cycle_options prune-cli "${wrapper_args[@]}"
     prepare_retention "${wrapper_prune_options[@]}"
   fi
+  configure_borg
+  if [[ ${wrapper_command} == get-key ]]; then
+    if (( ${#wrapper_args[@]} != 1 )) || [[ -z ${wrapper_args[0]} ]]; then
+      die 2 "get-key requires exactly one destination file. See -h."
+    fi
+    get_key "${wrapper_args[0]}"
+    return
+  fi
   local log_fd=''
-  if [[ ${wrapper_command} != get-key ]]; then prepare_log "${wrapper_command}"; fi
+  prepare_log "${wrapper_command}"
   if ${wrapper_cycle}; then
     for wrapper_stage in "${wrapper_stages[@]}"; do
       case "${wrapper_stage}" in
@@ -439,262 +482,204 @@ function main() {
   else
     run_stage "${wrapper_command}" false false "${wrapper_args[@]}"
   fi
-
 }
 
 function run_stage() (
-  local COMMAND="$1" stage_dry_run="$2" stage_cycle="$3"
+  local command="$1" stage_dry_run="$2" stage_cycle="$3"
+  local -a borg_args=()
   shift 3
-BORG_PATHS=("${BORG_PATHS[@]}")
+  local -a options=() operands=()
+  local arg paths_only=false
+  case "${command}" in
+    delete|prune|recreate|with-lock) ;;
+    *)
+      if ${stage_cycle}; then
+        operands=("$@")
+      else
+        for arg in "$@"; do
+          if ! ${paths_only}; then
+            case "${arg}" in
+              --) paths_only=true; continue ;;
+              -) ;;
+              -*) options+=("${arg}"); continue ;;
+              *) ;;
+            esac
+          fi
+          operands+=("${arg}")
+        done
+      fi
+      ;;
+  esac
 
-if [[ "${COMMAND}" == "get-key" && ( $# -ne 1 || -z ${1:-} ) ]]; then
-  die 2 "get-key requires exactly one destination file. See -h."
-fi
+  # Only default to progress on a terminal. Explicit progress and log levels
+  # remain in Borg's options; the last explicit log level controls the default.
+  local -a progress_options=()
+  if [[ -t 2 ]]; then
+    progress_options=(--progress)
+    for arg in "${options[@]}"; do
+      case "${arg}" in
+        --progress|-p) progress_options=(); break ;;
+        --critical|--error|--warning) progress_options=() ;;
+        --debug|--info|-v|--verbose) progress_options=(--progress) ;;
+        *) ;;
+      esac
+    done
+  fi
 
-# Defaults
-local -r default_archive_name='{now:%Y-%m-%dT%H:%M:%S}'
-BORG_ARCHIVE_NAME="${BORG_ARCHIVE_NAME:-${default_archive_name}}"
-BORG_OPTIONS_CREATE=("${BORG_OPTIONS_CREATE[@]}")
-BORG_COMPRESSION="${BORG_COMPRESSION:-lz4}"
-BORG_ENCRYPTION="${BORG_ENCRYPTION:-repokey-blake2}"
-
-if [[ -v BORG_BASE_DIR ]]; then
-  BORG_CONFIG_DIR="${BORG_CONFIG_DIR:-${BORG_BASE_DIR}/config}"
-  BORG_CACHE_DIR="${BORG_CACHE_DIR:-${BORG_BASE_DIR}/cache}"
-  BORG_SECURITY_DIR="${BORG_SECURITY_DIR:-${BORG_BASE_DIR}/security}"
-  BORG_KEYS_DIR="${BORG_KEYS_DIR:-${BORG_BASE_DIR}/keys}"
-fi
-
-# Export the supported scalar Borg settings. Arrays remain in the wrapper.
-local borg_var
-for borg_var in BORG_REPO BORG_PASSPHRASE BORG_PASSCOMMAND BORG_PASSPHRASE_FD BORG_NEW_PASSPHRASE \
-  BORG_HOSTNAME_IS_UNIQUE BORG_LOGGING_CONF \
-  BORG_RSH BORG_REMOTE_PATH BORG_FILES_CACHE_TTL BORG_EXIT_CODES \
-  BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK BORG_RELOCATED_REPO_ACCESS_IS_OK \
-  BORG_CHECK_I_KNOW_WHAT_I_AM_DOING BORG_DELETE_I_KNOW_WHAT_I_AM_DOING \
-  BORG_RECREATE_I_KNOW_WHAT_I_AM_DOING BORG_BASE_DIR BORG_CACHE_DIR BORG_CONFIG_DIR \
-  BORG_SECURITY_DIR BORG_KEYS_DIR BORG_KEY_FILE TMPDIR; do
-  if [[ -v ${borg_var} ]]; then export "${borg_var?}"; fi
-done
-
-local -a options=() operands=()
-local arg paths_only=false
-case "${COMMAND}" in
-  get-key|delete|prune|recreate|with-lock) ;;
-  *)
-    if ${stage_cycle}; then
-      operands=("$@")
-    else
+  case "${command}" in
+    break-lock|compact|check|init)
+      if (( ${#operands[@]} > 1 )) || [[ ${operands[0]:-::} != :: ]]; then
+        die 2 "This command uses the configured repository"
+      fi
+      borg_args=("${command}" --show-rc)
+      case "${command}" in
+        compact|check) borg_args+=(--verbose "${progress_options[@]}") ;;
+        init) borg_args+=("--encryption=${BORG_ENCRYPTION}") ;;
+        *) ;;
+      esac
+      borg_args+=("${options[@]}" -- ::)
+      ;;
+    create)
+      if ! ${stage_cycle}; then
+        validate_stage_options create "${BORG_OPTIONS_CREATE[@]}"
+      fi
+      local paths_from_stdin=false help_requested=false
+      for arg in "${BORG_OPTIONS_CREATE[@]}" "${options[@]}"; do
+        case "${arg}" in
+          --dry-run|-n) stage_dry_run=true ;;
+          --paths-from-stdin) paths_from_stdin=true ;;
+          --help|-h) help_requested=true ;;
+          *) ;;
+        esac
+      done
+      if (( ${#operands[@]} + ${#BORG_PATHS[@]} == 0 )) && ! ${paths_from_stdin} && ! ${help_requested}; then
+        die 2 "Create requires source paths or --paths-from-stdin"
+      fi
+      borg_args=(create --show-rc --compression "${BORG_COMPRESSION}"
+        --exclude lost+found --exclude-caches --exclude-if-present .NOBACKUP
+        --keep-exclude-tags --noflags "${BORG_OPTIONS_CREATE[@]}" "${options[@]}")
+      if ${stage_dry_run}; then
+        borg_args+=(--dry-run)
+      else
+        borg_args+=(--stats)
+      fi
+      borg_args+=(-- "::${BORG_ARCHIVE_NAME}" "${BORG_PATHS[@]}" "${operands[@]}")
+      ;;
+    delete)
+      local target='' dry_run=false
+      borg_args=(delete --show-rc)
       for arg in "$@"; do
-        if ! ${paths_only}; then
+        case "${arg}" in
+          -n|--dry-run) dry_run=true; borg_args+=("${arg}") ;;
+          --list|-v|--verbose|--info) borg_args+=("${arg}") ;;
+          -*) die 2 "Unsupported delete option" ;;
+          *)
+            [[ -z ${target} ]] || die 2 "Delete requires exactly one archive"
+            target="$(set -e; archive_target "${arg}")"
+            ;;
+        esac
+      done
+      [[ -n ${target} ]] || die 2 "Delete requires exactly one archive"
+      [[ -z ${BORG_DELETE_I_KNOW_WHAT_I_AM_DOING:-} ]] || die 2 "Automatic delete confirmation is unsupported"
+      ${dry_run} || borg_args+=(--stats)
+      borg_args+=("${target}")
+      ;;
+    extract|info|list)
+      local target=::
+      if (( ${#operands[@]} > 0 )); then
+        if [[ ${operands[0]} != :: || ${command} == extract ]]; then
+          target="$(set -e; archive_target "${operands[0]}")"
+        fi
+      elif [[ ${command} == extract ]]; then
+        die 2 "Extract requires an archive"
+      fi
+      if [[ ${command} != extract ]] && (( ${#operands[@]} > 1 )); then
+        die 2 "Expected at most one archive name"
+      fi
+      borg_args=("${command}" --show-rc)
+      if [[ ${command} == extract ]]; then borg_args+=(--list --sparse "${progress_options[@]}"); fi
+      borg_args+=("${options[@]}" -- "${target}")
+      if [[ ${command} == extract ]]; then borg_args+=("${operands[@]:1}"); fi
+      ;;
+    prune)
+      borg_args=(prune --show-rc --list --verbose "${BORG_OPTIONS_PRUNE[@]}" "$@")
+      for arg in "${BORG_OPTIONS_PRUNE[@]}" "$@"; do
+        case "${arg}" in
+          -n|--dry-run) stage_dry_run=true ;;
+          *) ;;
+        esac
+      done
+      if ${stage_dry_run}; then
+        if ${stage_cycle}; then borg_args+=(--dry-run); fi
+      else
+        borg_args+=(--stats)
+      fi
+      borg_args+=(-- ::)
+      ;;
+    recreate)
+      local target='' dry_run=false positional=false
+      local -a paths=()
+      borg_args=(recreate --show-rc --compression "${BORG_COMPRESSION}" --recompress=if-different)
+      if ! declare -p BORG_OPTIONS_RECREATE > /dev/null 2>&1; then
+        BORG_OPTIONS_RECREATE=()
+      fi
+      for arg in "${BORG_OPTIONS_RECREATE[@]}"; do
+        case "${arg}" in
+          --|-) die 2 "Recreate configuration requires options with attached values" ;;
+          -*) borg_args+=("${arg}") ;;
+          *) die 2 "Recreate configuration requires options with attached values" ;;
+        esac
+      done
+      for arg in "$@"; do
+        if ! ${positional}; then
           case "${arg}" in
-            --) paths_only=true; continue ;;
-            -) ;;
-            -*) options+=("${arg}"); continue ;;
+            --) positional=true; continue ;;
+            -*) borg_args+=("${arg}"); continue ;;
             *) ;;
           esac
         fi
-        operands+=("${arg}")
+        if [[ -z ${target} ]]; then
+          if [[ ${arg} == :: ]]; then
+            target=::
+          else
+            target="$(set -e; archive_target "${arg}")"
+          fi
+        else
+          paths+=("${arg}")
+        fi
       done
-    fi
-    ;;
-esac
-
-# Only default to progress on a terminal. Explicit progress and log levels
-# remain in Borg's options; the last explicit log level controls the default.
-local -a progress_options=()
-if [[ -t 2 ]]; then
-  progress_options=(--progress)
-  for arg in "${options[@]}"; do
-    case "${arg}" in
-      --progress|-p) progress_options=(); break ;;
-      --critical|--error|--warning) progress_options=() ;;
-      --debug|--info|-v|--verbose) progress_options=(--progress) ;;
-      *) ;;
-    esac
-  done
-fi
-
-case "${COMMAND}" in
-  break-lock|compact|check|init)
-    if (( ${#operands[@]} > 1 )) || [[ ${operands[0]:-::} != :: ]]; then
-      die 2 "This command uses the configured repository"
-    fi
-    BORG=("${COMMAND}" --show-rc)
-    case "${COMMAND}" in
-      compact|check) BORG+=(--verbose "${progress_options[@]}") ;;
-      init) BORG+=("--encryption=${BORG_ENCRYPTION}") ;;
-      *) ;;
-    esac
-    BORG+=("${options[@]}" -- ::)
-    ;;
-  get-key)
-    BORG=()
-    ;;
-  create)
-    if ! ${stage_cycle}; then
-      validate_cycle_options create "${BORG_OPTIONS_CREATE[@]}"
-    fi
-    local paths_from_stdin=false help_requested=false
-    for arg in "${BORG_OPTIONS_CREATE[@]}" "${options[@]}"; do
-      case "${arg}" in
-        --dry-run|-n) stage_dry_run=true ;;
-        --paths-from-stdin) paths_from_stdin=true ;;
-        --help|-h) help_requested=true ;;
-        *) ;;
-      esac
-    done
-    if (( ${#operands[@]} + ${#BORG_PATHS[@]} == 0 )) && ! ${paths_from_stdin} && ! ${help_requested}; then
-      die 2 "Create requires source paths or --paths-from-stdin"
-    fi
-    BORG=(create --show-rc --compression "${BORG_COMPRESSION}"
-      --exclude lost+found --exclude-caches --exclude-if-present .NOBACKUP
-      --keep-exclude-tags --noflags "${BORG_OPTIONS_CREATE[@]}" "${options[@]}")
-    if ${stage_dry_run}; then
-      BORG+=(--dry-run)
-    else
-      BORG+=(--stats)
-    fi
-    BORG+=(-- "::${BORG_ARCHIVE_NAME}" "${BORG_PATHS[@]}" "${operands[@]}")
-    ;;
-  delete)
-    local target='' arg dry_run=false
-    BORG=(delete --show-rc)
-    for arg in "$@"; do
-      case "${arg}" in
-        -n|--dry-run) dry_run=true; BORG+=("${arg}") ;;
-        --list|-v|--verbose|--info) BORG+=("${arg}") ;;
-        -*) die 2 "Unsupported delete option" ;;
-        *)
-          [[ -z ${target} ]] || die 2 "Delete requires exactly one archive"
-          target="$(set -e; archive_target "${arg}")"
-          ;;
-      esac
-    done
-    [[ -n ${target} ]] || die 2 "Delete requires exactly one archive"
-    [[ -z ${BORG_DELETE_I_KNOW_WHAT_I_AM_DOING:-} ]] || die 2 "Automatic delete confirmation is unsupported"
-    ${dry_run} || BORG+=(--stats)
-    BORG+=("${target}")
-    set --
-    ;;
-  extract|info|list)
-    local target=::
-    if (( ${#operands[@]} > 0 )); then
-      if [[ ${operands[0]} != :: || ${COMMAND} == extract ]]; then
-        target="$(set -e; archive_target "${operands[0]}")"
-      fi
-    elif [[ ${COMMAND} == extract ]]; then
-      die 2 "Extract requires an archive"
-    fi
-    if [[ ${COMMAND} != extract ]] && (( ${#operands[@]} > 1 )); then
-      die 2 "Expected at most one archive name"
-    fi
-    BORG=("${COMMAND}" --show-rc)
-    if [[ ${COMMAND} == extract ]]; then BORG+=(--list --sparse "${progress_options[@]}"); fi
-    BORG+=("${options[@]}" -- "${target}")
-    if [[ ${COMMAND} == extract ]]; then BORG+=("${operands[@]:1}"); fi
-    ;;
-  prune)
-    BORG=(prune --show-rc --list --verbose "${BORG_OPTIONS_PRUNE[@]}" "$@")
-    for arg in "${BORG_OPTIONS_PRUNE[@]}" "$@"; do
-      case "${arg}" in
-        -n|--dry-run) stage_dry_run=true ;;
-        *) ;;
-      esac
-    done
-    if ${stage_dry_run}; then
-      if ${stage_cycle}; then BORG+=(--dry-run); fi
-    else
-      BORG+=(--stats)
-    fi
-    BORG+=(-- ::)
-    ;;
-  recreate)
-    local target='' arg dry_run=false positional=false
-    local -a paths=()
-    BORG=(recreate --show-rc --compression "${BORG_COMPRESSION}" --recompress=if-different)
-    if ! declare -p BORG_OPTIONS_RECREATE > /dev/null 2>&1; then
-      BORG_OPTIONS_RECREATE=()
-    fi
-    for arg in "${BORG_OPTIONS_RECREATE[@]}"; do
-      case "${arg}" in
-        --|-) die 2 "Recreate configuration requires options with attached values" ;;
-        -*) BORG+=("${arg}") ;;
-        *) die 2 "Recreate configuration requires options with attached values" ;;
-      esac
-    done
-    for arg in "$@"; do
-      if ! ${positional}; then
+      [[ -n ${target} ]] || die 2 "Recreate requires an archive or ::"
+      for arg in "${borg_args[@]}"; do
         case "${arg}" in
-          --) positional=true; continue ;;
-          -*) BORG+=("${arg}"); continue ;;
+          -n|--dry-run) dry_run=true ;;
           *) ;;
         esac
-      fi
-      if [[ -z ${target} ]]; then
-        if [[ ${arg} == :: ]]; then
-          target=::
-        else
-          target="$(set -e; archive_target "${arg}")"
-        fi
-      else
-        paths+=("${arg}")
-      fi
-    done
-    [[ -n ${target} ]] || die 2 "Recreate requires an archive or ::"
-    for arg in "${BORG[@]}"; do
-      case "${arg}" in
-        -n|--dry-run) dry_run=true ;;
-        *) ;;
-      esac
-    done
-    ${dry_run} || BORG+=(--stats)
-    # Delimit the repository or archive so incomplete options cannot consume it.
-    BORG+=(-- "${target}" "${paths[@]}")
-    set --
-    ;;
-  with-lock)
-    BORG=(with-lock --show-rc)
-    while (( $# > 0 )) && [[ $1 == -* && $1 != -- ]]; do
-      BORG+=("$1")
-      shift
-    done
-    if [[ ${1:-} == -- ]]; then shift; fi
-    [[ ${1:-} == :: && $# -ge 2 && -n ${2} ]] || die 2 "with-lock requires :: and a command"
-    BORG+=(-- "$@")
-    ;;
-  *) usage 1>&2
-     die 1
-     ;;
-esac
+      done
+      ${dry_run} || borg_args+=(--stats)
+      # Delimit the repository or archive so incomplete options cannot consume it.
+      borg_args+=(-- "${target}" "${paths[@]}")
+      ;;
+    with-lock)
+      borg_args=(with-lock --show-rc)
+      while (( $# > 0 )) && [[ $1 == -* && $1 != -- ]]; do
+        borg_args+=("$1")
+        shift
+      done
+      if [[ ${1:-} == -- ]]; then shift; fi
+      [[ ${1:-} == :: && $# -ge 2 && -n ${2} ]] || die 2 "with-lock requires :: and a command"
+      borg_args+=(-- "$@")
+      ;;
+    *) usage 1>&2
+       die 1
+       ;;
+  esac
 
-
-if [[ ${#BORG[@]} -ne 0 ]]; then
-  local start_time end_time borg_version start_seconds=${SECONDS}
+  local start_time end_time borg_version start_seconds=${SECONDS} status=0
   start_time="$(date)"
   borg_version="$(borg --version </dev/null)" || true
-  if borg "${BORG[@]}"; then
-    RET=0
-  else
-    RET=$?
-  fi
+  borg "${borg_args[@]}" || status=$?
   end_time="$(date)"
-  # write_summary handles failures explicitly and preserves the Borg status.
-  # shellcheck disable=SC2310
-  write_summary "${start_time}" "${borg_version}" "${COMMAND}" "${end_time}" "$((SECONDS - start_seconds))" "${RET}" || RET=$?
-
-else
-  case "${COMMAND}" in
-    get-key)
-      get_key "$@"
-      RET=0
-
-      ;;
-    *) die 2 "Unknown command" ;;
-  esac
-fi
-
-return "${RET}"
+  write_summary "${start_time}" "${borg_version}" "${command}" "${end_time}" "$((SECONDS - start_seconds))" "${status}"
 )
 
 # >>> OBB:BEGIN variant=full source=local version=local
