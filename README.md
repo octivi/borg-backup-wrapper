@@ -130,6 +130,18 @@ sudo borg-backup -c /etc/borg-backup.conf init
 sudo borg-backup -c /etc/borg-backup.conf create+prune+check
 ```
 
+## Key export
+
+Export the repository key to a new file with mode `0600` after verifying access to the repository:
+
+```bash
+borg-backup -c /etc/borg-backup.conf get-key 'repository key.export'
+```
+
+The destination is required and must be new. The export contains the raw Borg key. Save it to a
+secure location and store the passphrase separately. This replaces the report produced by the
+optional-path `get-key` command in v1.1.0.
+
 ## Alternatives
 
 - [Borgmatic](https://github.com/borgmatic-collective/borgmatic)

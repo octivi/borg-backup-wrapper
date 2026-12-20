@@ -28,8 +28,9 @@
 #/   - WARNING: extract always writes into the current working directory ("."), so make sure you changed
 #/              directory to the right place before calling borg extract.
 #/
-#/ Arguments for command 'get-key' (contains sensitive information!):
-#/   - path - if repository is accessible, then save BORG_PASSPHRASE and BORG_KEY to this file (optional)
+#/ Arguments for command 'get-key':
+#/   - path - write the Borg key export to a new file (required, mode 0600)
+#/     Keep the passphrase separately.
 #/
 #/ Arguments for command 'list':
 #/   - archive - archive to list (required)
@@ -86,38 +87,22 @@ IFS=$'\n\t'
 # <<< OBB:END
 
 function get_key() (
-  local key_tmpdir
-  key_tmpdir="$(mktemp -d)" || return
+  local destination="$1" parent key_tmpdir
+  if [[ -e ${destination} || -L ${destination} ]]; then
+    die 2 "Key export destination already exists."
+  fi
+  parent="$(dirname -- "${destination}")" || die 2 "Invalid key export destination."
+  umask 077
+  key_tmpdir="$(mktemp -d -- "${parent}/.borg-key.XXXXXXXX" 2>/dev/null)" || die $? "Cannot create a private key export directory."
   trap 'rm -rf -- "${key_tmpdir}" || :' EXIT
-  local ret
-  set +e
-  borg key export "${BORG_REPO}" "${key_tmpdir}/key" 2>&1
-  ret=$?
-  set -e
 
-  install -m 600 /dev/null "${key_tmpdir}/info"
-  echo "--------------------------------------------------------------------------------" >> "${key_tmpdir}/info"
-  if ! borg info | grep -E '^(Repository ID|Location|Encrypted|Cache|Security dir): ' &>> "${key_tmpdir}/info"; then
-    :
+  borg info -- "${BORG_REPO}" >/dev/null 2>&1 || die $? "Cannot access repository for key export."
+  borg key export -- "${BORG_REPO}" "${key_tmpdir}/key" >/dev/null 2>&1 || die $? "Borg key export failed."
+  if [[ ! -f ${key_tmpdir}/key || -L ${key_tmpdir}/key || ! -s ${key_tmpdir}/key ]]; then
+    die 2 "Borg returned no usable key export."
   fi
-  if [[ -e "${key_tmpdir}/key" ]]; then
-    echo "--------------------------------------------------------------------------------" >> "${key_tmpdir}/info"
-    cat "${key_tmpdir}/key" >> "${key_tmpdir}/info"
-  fi
-  {
-    echo "--------------------------------------------------------------------------------"
-    echo "BORG_PASSPHRASE ${BORG_PASSPHRASE}"
-    echo "--------------------------------------------------------------------------------"
-    echo
-    echo "You will need both BORG_KEY and BORG_PASSPHRASE to access this repo! Store both at safe place(s)."
-  } >> "${key_tmpdir}/info"
-
-  if [[ $# == 1 && ${ret} -eq 0 ]]; then
-    mv "${key_tmpdir}/info" "${1}"
-  else
-    cat "${key_tmpdir}/info"
-  fi
-  return "${ret}"
+  chmod 600 -- "${key_tmpdir}/key" 2>/dev/null || die $? "Cannot protect exported key."
+  ln -T -- "${key_tmpdir}/key" "${destination}" 2>/dev/null || die $? "Cannot publish key export to a new file."
 )
 
 # Normalize an explicit archive name within the configured repository.
@@ -232,9 +217,8 @@ if [[ ! -v BORG_REPO || ! -v BORG_PASSPHRASE ]]; then
   die 2
 fi
 
-if [[ "${COMMAND}" == "get-key" && $# -gt 1 ]]; then
-  usage
-  die 2
+if [[ "${COMMAND}" == "get-key" && ( $# -ne 1 || -z ${1:-} ) ]]; then
+  die 2 "get-key requires exactly one destination file. See -h."
 fi
 
 if [[ "${COMMAND}" == "create" && $# -lt 1 && ${#BORG_PATHS[@]} -eq 0 ]]; then

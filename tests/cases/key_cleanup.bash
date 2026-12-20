@@ -24,7 +24,7 @@ MOCK
 
   cat > "${TEST_DIR}/bin/mktemp" <<'MOCK'
 #!/bin/bash
-if [[ $1 == -d && $# == 1 ]]; then
+if [[ $1 == -d && ${2:-} == -- ]]; then
   exit 73
 fi
 exec /usr/bin/mktemp "$@"
@@ -35,17 +35,21 @@ MOCK
   [[ ! -e ${TEST_DIR}/calls/removed ]] || fail 'Failed mktemp requested deletion'
   rm -- "${TEST_DIR}/bin/mktemp"
 
-  local expected_status
+  local expected_status fail_command
   for expected_status in 0 42; do
-    run_capture "${TEST_ENV[@]}" "_BORG_KEY_TMPDIR=${foreign}" MOCK_FAIL_COMMAND=key "MOCK_STATUS=${expected_status}" \
-      "${WRAPPER}" -c "${CONFIG}" get-key "${TEST_DIR}/export"
+    fail_command=key
+    if [[ ${expected_status} == 0 ]]; then
+      fail_command=''
+    fi
+    run_capture "${TEST_ENV[@]}" "_BORG_KEY_TMPDIR=${foreign}" "MOCK_FAIL_COMMAND=${fail_command}" MOCK_KEY_CONTENT=mock-key-material "MOCK_STATUS=${expected_status}" \
+      "${WRAPPER}" -c "${CONFIG}" get-key "${TEST_DIR}/export-${expected_status}"
     assert_status "${expected_status}"
     local -a removed
     mapfile -d '' -t removed < "${TEST_DIR}/calls/removed"
     assert_equal "${#removed[@]}" 3
     assert_equal "${removed[0]}" -rf
     assert_equal "${removed[1]}" --
-    [[ ${removed[2]} == "${TEST_DIR}/tmp/"* && -d ${removed[2]} ]] || fail 'Unexpected removal target'
+    [[ ${removed[2]} == "${TEST_DIR}/.borg-key."* && -d ${removed[2]} ]] || fail 'Unexpected removal target'
     rm -rf -- "${removed[2]}"
     rm -- "${TEST_DIR}/calls/removed"
   done
