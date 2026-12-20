@@ -52,7 +52,7 @@
 #/   - BORG_SECURITY_DIR - defaults to 'BORG_BASE_DIR/security' if BORG_BASE_DIR is set
 #/   - BORG_KEYS_DIR - defaults to 'BORG_BASE_DIR/keys' if BORG_BASE_DIR is set
 #/   - BORG_LOG_DIR - defaults to 'BORG_BASE_DIR/logs' if BORG_BASE_DIR is set or empty if BORG_BASE_DIR is not set
-#/   - BORG_LOG_FILE - defaults to '<DATE>-<REPO>-<COMMAND>.log'
+#/   - BORG_LOG_FILE - defaults to '<DATE>-<COMMAND>.log'
 #/   - BORG_KEEP_WITHIN - defaults to 30 days (if set then overwrites other BORG_KEEP_* options)
 #/   - BORG_KEEP_YEARLY - defaults to 5 years
 #/   - BORG_KEEP_MONTHLY - defaults to 24 months (2 years)
@@ -255,7 +255,7 @@ fi
 BORG_COMPRESSION="${BORG_COMPRESSION:-lz4}"
 BORG_ENCRYPTION="${BORG_ENCRYPTION:-repokey-blake2}"
 
-BORG_LOG_FILE="${BORG_LOG_FILE:-$(date +%y%m%d-%H%M%S)-${BORG_REPO##*/}-${COMMAND}.log}"
+BORG_LOG_FILE="${BORG_LOG_FILE:-$(date +%y%m%d-%H%M%S)-${COMMAND}.log}"
 if [[ -v BORG_BASE_DIR ]]; then
   BORG_LOG_DIR="${BORG_LOG_DIR:-${BORG_BASE_DIR}/logs}"
   BORG_LOG="${BORG_LOG_DIR}/${BORG_LOG_FILE}"
@@ -466,10 +466,7 @@ if [[ ${#BORG[@]} -ne 0 ]]; then
     borg_version="$(borg --version </dev/null)" || true
     print "Start: ${start_time}"
     print "Borg version: ${borg_version}"
-    print "Environment:"
-    set | grep ^BORG_ | grep -v ^BORG_PASSPHRASE | while read -r v; do print "  ${v}"; done
-    print "  BORG_PASSPHRASE=**PROTECTED**"
-    (IFS=' ' print "Executing: borg" "${BORG[@]}")
+    print "Command: ${COMMAND}"
     if time borg "${BORG[@]}"; then
       RET=0
     else
