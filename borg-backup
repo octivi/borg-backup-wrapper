@@ -3,80 +3,35 @@
 # SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
 # SPDX-License-Identifier: MIT
 #
-#/ Wrapper for a deduplicating archiver BorgBackup. It simplifies performing
-#/ everyday tasks on multiply repositories.
-#/ Homepage: https://github.com/octivi/borg-backup-wrapper/
+#/ BorgBackup Wrapper (Borg 1.x)
+#/ https://github.com/octivi/borg-backup-wrapper/
 #/
-#/ Usage: borg-backup [-c config file] <command> [archive [path...]]
+#/ Usage: borg-backup [-c FILE] COMMAND [OPTIONS] [ARGUMENTS]
+#/        borg-backup -h | --help
 #/
-#/ Commands (borg commands mapped 1:1):
-#/   - break-lock|compact|create|check|delete|extract|info|init|list|prune|recreate|with-lock
+#/ Commands:
+#/   init, break-lock, compact, check, prune    configured repository
+#/   create [PATH...]                          archive configured and CLI paths
+#/   list [ARCHIVE], info [ARCHIVE]            repository or one archive
+#/   extract ARCHIVE [PATH...]                 restore into the current directory
+#/   delete ARCHIVE                            delete one archive (--dry-run, --list, --verbose)
+#/   recreate ARCHIVE|:: [PATH...]              recompress an archive or the repository
+#/   with-lock :: PROGRAM [ARGUMENTS...]         run a program with the repository locked
+#/   get-key FILE                              export a verified key to a new private file
 #/
-#/ Commands bundles (executes one after another, with the same environmental settings):
-#/   - create+prune|create+prune+check|prune+check
-#/   - cycle options: -n or --dry-run (create and prune only), -- before source paths
-#/   - cycles accept source paths only for create, and stop on the first nonzero status
+#/ Cycles: create+prune, create+prune+check, prune+check
+#/   -n, --dry-run simulates create and prune. Check runs normally.
+#/   Only create accepts source paths. Cycles stop at the first nonzero status, including warnings.
 #/
-#/ Arguments for command 'create':
-#/   - path - paths to archive (required if BORG_PATHS is not set)
+#/ Use ARCHIVE or ::ARCHIVE for an archive name. Use --option=value for options with
+#/ values and -- before paths starting with a dash. Prune covers all archives unless
+#/ you set a filter, for example --glob-archives in BORG_OPTIONS_PRUNE.
 #/
-#/ Arguments for command 'delete':
-#/   - archive - one archive name or ::name (required)
-#/   - options: --dry-run, --list, --verbose
-#/
-#/ Arguments for command 'extract':
-#/   - archive - archive to extract (required)
-#/   - path - paths to extract; patterns are supported (optional)
-#/   - WARNING: extract always writes into the current working directory ("."), so make sure you changed
-#/              directory to the right place before calling borg extract.
-#/
-#/ Arguments for command 'get-key':
-#/   - path - write the Borg key export to a new file (required, mode 0600)
-#/     Keep the passphrase separately.
-#/
-#/ Arguments for command 'recreate':
-#/   - archive - one archive name, ::name or :: for the entire configured repository (required)
-#/   - options with values use --option=value; paths after the archive limit its contents
-#/
-#/ Arguments for command 'list':
-#/   - archive - optional name or ::name; list and info default to the configured repository
-#/   - with-lock requires :: followed by the command and its arguments
-#/   - use --option=value, and -- before paths beginning with a dash
-#/
-#/ Required environmental variables:
-#/   - BORG_REPO - the default repository location
-#/     https://borgbackup.readthedocs.io/en/stable/usage/general.html#repository-urls
-#/
-#/ Passphrase sources (first set value wins):
-#/   - BORG_PASSPHRASE (may be empty), BORG_PASSCOMMAND, BORG_PASSPHRASE_FD
-#/   - BORG_PASSPHRASE_FD as the selected source is limited to single Borg operations.
-#/   - With no source set, Borg handles interactive passphrase entry.
-#/
-#/ Optional environmental variables:
-#/   - OBB_LIB_PATH - path to Octivi Bash Boilerplate library, defaults to '/usr/local/share/octivi-bash-boilerplate'
-#/   - BORG_OPTIONS_CREATE - array of additional options to 'create', defaults to ()
-#/   - BORG_OPTIONS_RECREATE - array of additional options to 'recreate', defaults to ()
-#/   - BORG_OPTIONS_PRUNE - array of additional options to 'prune' command, defaults to () (empty array)
-#/   - BORG_COMPRESSION - defaults to 'lz4'
-#/   - BORG_ENCRYPTION - defaults to 'repokey-blake2'
-#/   - BORG_ARCHIVE_NAME - defaults to '{now:%Y-%m-%dT%H:%M:%S}'
-#/   - BORG_BASE_DIR - defaults to borg defaults
-#/   - BORG_CONFIG_DIR - defaults to 'BORG_BASE_DIR/config' if BORG_BASE_DIR is set
-#/   - BORG_CACHE_DIR - defaults to 'BORG_BASE_DIR/cache' if BORG_BASE_DIR is set
-#/   - BORG_SECURITY_DIR - defaults to 'BORG_BASE_DIR/security' if BORG_BASE_DIR is set
-#/   - BORG_KEYS_DIR - defaults to 'BORG_BASE_DIR/keys' if BORG_BASE_DIR is set
-#/   - BORG_LOG_DIR - defaults to 'BORG_BASE_DIR/logs' if BORG_BASE_DIR is set or empty if BORG_BASE_DIR is not set
-#/   - BORG_LOG_FILE - defaults to '<DATE>-<COMMAND>.log'
-#/   - BORG_KEEP_WITHIN - optional period (e.g. 30d), replaces generated periodic rules
-#/   - BORG_KEEP_YEARLY - defaults to keeping 5 yearly archives
-#/   - BORG_KEEP_MONTHLY - defaults to keeping 24 monthly archives
-#/   - BORG_KEEP_WEEKLY - defaults to keeping 52 weekly archives
-#/   - BORG_KEEP_DAILY - defaults to keeping 30 daily archives
-#/   - BORG_KEEP_HOURLY - defaults to keeping 168 hourly archives
-#/   - Explicit --keep-* prune options replace generated rules; do not combine with BORG_KEEP_*
-#/   - Prune considers all repository archives unless a filter is configured, e.g. --glob-archives={hostname}-www-*
-#/   - BORG_PATHS - array paths to archive, defaults to () (empty array)
-#/   - and others, see http://borgbackup.readthedocs.io/en/stable/man_intro.html#environment-variables
+#/ Configuration: -c FILE, then BORG_CONFIG_FILE, then /etc/borg-backup.conf.
+#/ BORG_REPO is required. Borg handles passphrases via BORG_PASSPHRASE,
+#/ BORG_PASSCOMMAND or BORG_PASSPHRASE_FD in that order. The selected file descriptor
+#/ source is limited to single Borg operations. Keep the passphrase separate from a
+#/ get-key export. See README for the full settings and usage examples.
 
 # >>> OBB:BEGIN variant=header source=local version=local
 ################################################################################
@@ -101,6 +56,10 @@ IFS=$'\n\t'
 ################################################################################
 # <<< OBB:END
 
+function usage_error() {
+  die 2 "${1%.}. See --help."
+}
+
 function get_key() (
   local destination="$1" parent key_tmpdir
   if [[ -e ${destination} || -L ${destination} ]]; then
@@ -124,7 +83,7 @@ function get_key() (
 function archive_target() {
   local name="${1#::}"
   if [[ -z ${name} || ${name} == *::* || ${name} == *[{}]* || ${name} == */* || ${name} == -* ]]; then
-    die 2 "Invalid archive name"
+    usage_error "Invalid archive name"
   fi
   printf '::%s' "${name}"
 }
@@ -133,13 +92,13 @@ function archive_target() {
 function config_path() {
   local path="$1" explicit="$2"
   if [[ -z ${path} ]]; then
-    die 2 "Empty configuration path"
+    usage_error "Empty configuration path"
   fi
   if [[ ${path} != */* ]]; then path="./${path}"; fi
   if [[ ! -e ${path} && ! -L ${path} && ${explicit} == false ]]; then
     return 0
   fi
-  [[ -f ${path} && -r ${path} ]] || die 2 "Configuration must be a readable regular file"
+  [[ -f ${path} && -r ${path} ]] || usage_error "Configuration must be a readable regular file"
   printf '%s' "${path}"
 }
 
@@ -153,20 +112,20 @@ function prepare_log() {
   else
     return 0
   fi
-  [[ -n ${log_dir} ]] || die 2 "Log directory must not be empty."
+  [[ -n ${log_dir} ]] || usage_error "Log directory must not be empty."
   if [[ -v BORG_LOG_FILE ]]; then
     log_file="${BORG_LOG_FILE}"
   else
     log_file="$(date +%y%m%d-%H%M%S)-${command}.log" || die 2 "Cannot determine log filename."
   fi
   case "${log_file}" in
-    ''|.|..|*/*) die 2 "BORG_LOG_FILE must be a plain filename." ;;
+    ''|.|..|*/*) usage_error "BORG_LOG_FILE must be a plain filename." ;;
     *) ;;
   esac
   (umask 077; mkdir -p -- "${log_dir}") || die 2 "Cannot create log directory."
   log_path="${log_dir}/${log_file}"
   if [[ -L ${log_path} || ( -e ${log_path} && ! -f ${log_path} ) ]]; then
-    die 2 "Log target must be a regular file without symbolic links."
+    usage_error "Log target must be a regular file without symbolic links."
   fi
 
   saved_umask="$(umask)" || die 2 "Cannot read current umask."
@@ -217,14 +176,14 @@ function validate_stage_options() {
     if ${capture_prune}; then
       case "${arg}" in
         ::)
-          if ${target_seen}; then die 2 "Prune accepts only one repository target."; fi
+          if ${target_seen}; then usage_error "Prune accepts only one repository target."; fi
           target_seen=true
           continue
           ;;
         --)
           if (( $# == 0 )); then break; fi
           if ! ${target_seen} && (( $# == 1 )) && [[ $1 == :: ]]; then break; fi
-          die 2 "Prune uses the configured repository."
+          usage_error "Prune uses the configured repository."
           ;;
         *) wrapper_prune_options+=("${arg}") ;;
       esac
@@ -232,8 +191,8 @@ function validate_stage_options() {
     option="${arg%%=*}"
     case "${stage}:${option}" in
       *:--help|*:-h|*:--dry-run|*:-n)
-        if ${wrapper_cycle}; then die 2 "Unsupported option in cycle configuration"; fi
-        [[ ${arg} == "${option}" ]] || die 2 "Option does not accept a value"
+        if ${wrapper_cycle}; then usage_error "Unsupported option in cycle configuration"; fi
+        [[ ${arg} == "${option}" ]] || usage_error "Option does not accept a value"
         ;;
       *:--critical|*:--error|*:--warning|*:--info|*:--verbose|*:-v|*:--debug|*:--progress|*:-p|\
       *:--iec|*:--log-json|*:--show-version|*:--show-rc|*:--consider-part-files|*:--stats|*:-s|*:--quick-stats|*:--list|\
@@ -242,7 +201,7 @@ function validate_stage_options() {
       create:--numeric-owner|create:--numeric-ids|create:--noatime|create:--atime|create:--noctime|create:--nobirthtime|\
       create:--nobsdflags|create:--noflags|create:--noacls|create:--noxattrs|create:--sparse|create:--read-special|\
       prune:--force|prune:--save-space)
-        [[ ${arg} == "${option}" ]] || die 2 "Cycle flags do not accept values"
+        [[ ${arg} == "${option}" ]] || usage_error "Cycle flags do not accept values"
         ;;
       *:--debug-topic|*:--lock-wait|*:--umask|*:--remote-path|*:--remote-ratelimit|*:--upload-ratelimit|\
       *:--remote-buffer|*:--upload-buffer|*:--debug-profile|*:--rsh|*:--checkpoint-interval|*:-c|\
@@ -253,17 +212,17 @@ function validate_stage_options() {
       prune:--keep-daily|prune:-d|prune:--keep-weekly|prune:-w|prune:--keep-monthly|prune:-m|\
       prune:--keep-13weekly|prune:--keep-3monthly|prune:--keep-yearly|prune:-y|prune:--prefix|prune:-P|prune:--glob-archives|prune:-a)
         if [[ ${arg} == "${option}" ]]; then
-          (( $# > 0 )) || die 2 "Missing value in cycle configuration"
+          (( $# > 0 )) || usage_error "Missing value in cycle configuration"
           if [[ -z ${1} || ( ${1} == -* && ! ${1} =~ ^-[0-9]+$ ) ]]; then
-            die 2 "Invalid separate value in cycle configuration; use --option=value"
+            usage_error "Invalid separate value in cycle configuration; use --option=value"
           fi
           if ${capture_prune}; then wrapper_prune_options+=("$1"); fi
           shift
         else
-          [[ ${option} == --* && -n ${arg#*=} ]] || die 2 "Invalid attached value in cycle configuration"
+          [[ ${option} == --* && -n ${arg#*=} ]] || usage_error "Invalid attached value in cycle configuration"
         fi
         ;;
-      *) die 2 "Unsupported option in cycle configuration"
+      *) usage_error "Unsupported option in cycle configuration"
         ;;
     esac
   done
@@ -273,9 +232,9 @@ function validate_stage_options() {
 function validate_retention_value() {
   local rule="$1" value="$2"
   if [[ ${rule} == within ]]; then
-    [[ ${value} =~ ^[0-9]+[Hdwmy]$ ]] || die 2 "Invalid keep-within interval."
+    [[ ${value} =~ ^[0-9]+[Hdwmy]$ ]] || usage_error "Invalid keep-within interval."
   else
-    [[ ${value} =~ ^[+-]?[0-9]+$ ]] || die 2 "Invalid retention count for ${rule}."
+    [[ ${value} =~ ^[+-]?[0-9]+$ ]] || usage_error "Invalid retention count for ${rule}."
   fi
 }
 
@@ -289,7 +248,7 @@ function register_retention_rules() {
       --keep-*=*) option="${arg%%=*}"; value="${arg#*=}" ;;
       --keep-*|-H|-d|-w|-m|-y)
         option="${arg}"
-        (( $# > 0 )) || die 2 "Missing manual retention value."
+        (( $# > 0 )) || usage_error "Missing manual retention value."
         value="$1"
         shift
         ;;
@@ -303,10 +262,10 @@ function register_retention_rules() {
       -m|--keep-monthly) rule=monthly ;;
       -y|--keep-yearly) rule=yearly ;;
       --keep-within|--keep-minutely|--keep-13weekly|--keep-3monthly) rule="${option#--keep-}" ;;
-      *) die 2 "Unknown retention option." ;;
+      *) usage_error "Unknown retention option." ;;
     esac
     validate_retention_value "${rule}" "${value}"
-    [[ ! -v retention_seen[${rule}] ]] || die 2 "Duplicate retention rule: ${rule}."
+    [[ ! -v retention_seen[${rule}] ]] || usage_error "Duplicate retention rule: ${rule}."
     retention_seen["${rule}"]="${value}"
   done
 }
@@ -318,7 +277,7 @@ function prepare_retention() {
   register_retention_rules "${BORG_OPTIONS_PRUNE[@]}"
   register_retention_rules "$@"
   if [[ -v retention_seen[13weekly] && -v retention_seen[3monthly] ]]; then
-    die 2 "Quarterly retention strategies are mutually exclusive."
+    usage_error "Quarterly retention strategies are mutually exclusive."
   fi
   for setting in BORG_KEEP_WITHIN BORG_KEEP_HOURLY BORG_KEEP_DAILY BORG_KEEP_WEEKLY BORG_KEEP_MONTHLY BORG_KEEP_YEARLY; do
     if [[ -v ${setting} ]]; then
@@ -329,7 +288,7 @@ function prepare_retention() {
   done
   if (( ${#retention_seen[@]} > 0 )); then
     if ${explicit}; then
-      die 2 "Manual retention options conflict with explicit BORG_KEEP_* settings."
+      usage_error "Manual retention options conflict with explicit BORG_KEEP_* settings."
     fi
     return 0
   fi
@@ -385,41 +344,48 @@ function parse_cycle_arguments() {
         -n|--dry-run) wrapper_dry_run=true; continue ;;
         --) paths_only=true; continue ;;
         -) ;;
-        -*) die 2 "Unsupported cycle option; use -n, --dry-run or -- before paths" ;;
+        -*) usage_error "Unsupported cycle option; use -n, --dry-run or -- before paths" ;;
         *) ;;
       esac
     fi
-    [[ ${first_stage} == create ]] || die 2 "This cycle accepts no source paths"
+    [[ ${first_stage} == create ]] || usage_error "This cycle accepts no source paths"
     wrapper_cycle_paths+=("${arg}")
   done
 }
 
 function validate_configuration() {
-  [[ -n ${BORG_REPO:-} ]] || die 2 "BORG_REPO is required"
+  [[ -n ${BORG_REPO:-} ]] || usage_error "BORG_REPO is required"
   if [[ -v BORG_PASSPHRASE_FD && ! -v BORG_PASSPHRASE && ! -v BORG_PASSCOMMAND ]] &&
     { ${wrapper_cycle} || [[ ${wrapper_command} == get-key ]]; }; then
-    die 2 "BORG_PASSPHRASE_FD cannot be used with cycles or get-key; use BORG_PASSCOMMAND."
+    usage_error "BORG_PASSPHRASE_FD cannot be used with cycles or get-key; use BORG_PASSCOMMAND."
   fi
   local wrapper_var
   for wrapper_var in BORG_BASE_DIR BORG_CONFIG_DIR BORG_CACHE_DIR BORG_SECURITY_DIR BORG_KEYS_DIR BORG_LOG_DIR TMPDIR; do
     if [[ -v ${wrapper_var} && -z ${!wrapper_var} ]]; then
-      die 2 "Empty directory setting: ${wrapper_var}"
+      usage_error "Empty directory setting: ${wrapper_var}"
     fi
   done
 }
 
 function main() {
-  local wrapper_config="${BORG_CONFIG_FILE-/etc/borg-backup.conf}" wrapper_explicit=false opt
+  local wrapper_config="${BORG_CONFIG_FILE-/etc/borg-backup.conf}" wrapper_explicit=false
   if [[ -v BORG_CONFIG_FILE ]]; then wrapper_explicit=true; fi
-  while getopts :c:h opt; do
-    case "${opt}" in
-      c) wrapper_config="${OPTARG}"; wrapper_explicit=true ;;
-      h) usage; die 0 ;;
-      *) usage; die 1 ;;
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help) usage; return 0 ;;
+      -c)
+        (( $# >= 2 )) || usage_error "Missing configuration path for -c"
+        wrapper_config="$2"
+        wrapper_explicit=true
+        shift 2
+        ;;
+      -c?*) wrapper_config="${1#-c}"; wrapper_explicit=true; shift ;;
+      --) shift; break ;;
+      -*) usage_error "Unknown wrapper option" ;;
+      *) break ;;
     esac
   done
-  shift "$((OPTIND - 1))"
-  (( $# > 0 )) || die 2 "Command is required"
+  (( $# > 0 )) || usage_error "Command is required"
   local -r wrapper_command="$1"
   shift
   local -ar wrapper_args=("$@")
@@ -430,7 +396,7 @@ function main() {
     prune+check) wrapper_stages=(prune check) ;;
     break-lock|compact|create|check|delete|extract|get-key|info|init|list|prune|recreate|with-lock)
       wrapper_stages=("${wrapper_command}") ;;
-    *) die 2 "Unknown command" ;;
+    *) usage_error "Unknown command" ;;
   esac
   local wrapper_cycle=false wrapper_dry_run=false
   local -a wrapper_cycle_paths=()
@@ -438,12 +404,14 @@ function main() {
     wrapper_cycle=true
     parse_cycle_arguments "${wrapper_stages[0]}" "${wrapper_args[@]}"
   fi
-  type -P borg > /dev/null || die 2 "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
+  type -P borg > /dev/null || usage_error "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
   wrapper_config="$(set -e; config_path "${wrapper_config}" "${wrapper_explicit}")"
   if [[ -n ${wrapper_config} ]]; then
     # Source in main so declared variables and arrays remain in scope for every stage.
+    trap 'die $? "Configuration execution failed. See --help."' ERR
     # shellcheck disable=SC1090
     source "${wrapper_config}"
+    trap - ERR
   fi
   validate_configuration
   local wrapper_stage
@@ -459,9 +427,14 @@ function main() {
     prepare_retention "${wrapper_prune_options[@]}"
   fi
   configure_borg
+  local borg_version
+  borg_version="$(borg --version </dev/null 2>/dev/null)" || die $? "Cannot read Borg version. See --help."
+  if [[ ! ${borg_version} =~ ^borg[[:blank:]]+1\.[0-9]+\.[0-9]+([.+-][[:alnum:].+-]+|[ab][0-9]+|rc[0-9]+)?$ ]]; then
+    usage_error "Unsupported or unreadable Borg version (expected Borg 1.x)"
+  fi
   if [[ ${wrapper_command} == get-key ]]; then
     if (( ${#wrapper_args[@]} != 1 )) || [[ -z ${wrapper_args[0]} ]]; then
-      die 2 "get-key requires exactly one destination file. See -h."
+      usage_error "get-key requires exactly one destination file"
     fi
     get_key "${wrapper_args[0]}"
     return
@@ -474,7 +447,7 @@ function main() {
         create) run_stage create "${wrapper_dry_run}" true "${wrapper_cycle_paths[@]}" ;;
         prune) run_stage prune "${wrapper_dry_run}" true ;;
         check) run_stage check false true ;;
-        *) die 2 "Unknown cycle stage" ;;
+        *) usage_error "Unknown cycle stage" ;;
       esac
     done
   elif [[ ${wrapper_command} == prune ]]; then
@@ -529,7 +502,7 @@ function run_stage() (
   case "${command}" in
     break-lock|compact|check|init)
       if (( ${#operands[@]} > 1 )) || [[ ${operands[0]:-::} != :: ]]; then
-        die 2 "This command uses the configured repository"
+        usage_error "This command uses the configured repository"
       fi
       borg_args=("${command}" --show-rc)
       case "${command}" in
@@ -553,7 +526,7 @@ function run_stage() (
         esac
       done
       if (( ${#operands[@]} + ${#BORG_PATHS[@]} == 0 )) && ! ${paths_from_stdin} && ! ${help_requested}; then
-        die 2 "Create requires source paths or --paths-from-stdin"
+        usage_error "Create requires source paths or --paths-from-stdin"
       fi
       borg_args=(create --show-rc --compression "${BORG_COMPRESSION}"
         --exclude lost+found --exclude-caches --exclude-if-present .NOBACKUP
@@ -572,15 +545,15 @@ function run_stage() (
         case "${arg}" in
           -n|--dry-run) dry_run=true; borg_args+=("${arg}") ;;
           --list|-v|--verbose|--info) borg_args+=("${arg}") ;;
-          -*) die 2 "Unsupported delete option" ;;
+          -*) usage_error "Unsupported delete option" ;;
           *)
-            [[ -z ${target} ]] || die 2 "Delete requires exactly one archive"
+            [[ -z ${target} ]] || usage_error "Delete requires exactly one archive"
             target="$(set -e; archive_target "${arg}")"
             ;;
         esac
       done
-      [[ -n ${target} ]] || die 2 "Delete requires exactly one archive"
-      [[ -z ${BORG_DELETE_I_KNOW_WHAT_I_AM_DOING:-} ]] || die 2 "Automatic delete confirmation is unsupported"
+      [[ -n ${target} ]] || usage_error "Delete requires exactly one archive"
+      [[ -z ${BORG_DELETE_I_KNOW_WHAT_I_AM_DOING:-} ]] || usage_error "Automatic delete confirmation is unsupported"
       ${dry_run} || borg_args+=(--stats)
       borg_args+=("${target}")
       ;;
@@ -591,10 +564,10 @@ function run_stage() (
           target="$(set -e; archive_target "${operands[0]}")"
         fi
       elif [[ ${command} == extract ]]; then
-        die 2 "Extract requires an archive"
+        usage_error "Extract requires an archive"
       fi
       if [[ ${command} != extract ]] && (( ${#operands[@]} > 1 )); then
-        die 2 "Expected at most one archive name"
+        usage_error "Expected at most one archive name"
       fi
       borg_args=("${command}" --show-rc)
       if [[ ${command} == extract ]]; then borg_args+=(--list --sparse "${progress_options[@]}"); fi
@@ -625,9 +598,9 @@ function run_stage() (
       fi
       for arg in "${BORG_OPTIONS_RECREATE[@]}"; do
         case "${arg}" in
-          --|-) die 2 "Recreate configuration requires options with attached values" ;;
+          --|-) usage_error "Recreate configuration requires options with attached values" ;;
           -*) borg_args+=("${arg}") ;;
-          *) die 2 "Recreate configuration requires options with attached values" ;;
+          *) usage_error "Recreate configuration requires options with attached values" ;;
         esac
       done
       for arg in "$@"; do
@@ -648,7 +621,7 @@ function run_stage() (
           paths+=("${arg}")
         fi
       done
-      [[ -n ${target} ]] || die 2 "Recreate requires an archive or ::"
+      [[ -n ${target} ]] || usage_error "Recreate requires an archive or ::"
       for arg in "${borg_args[@]}"; do
         case "${arg}" in
           -n|--dry-run) dry_run=true ;;
@@ -666,17 +639,14 @@ function run_stage() (
         shift
       done
       if [[ ${1:-} == -- ]]; then shift; fi
-      [[ ${1:-} == :: && $# -ge 2 && -n ${2} ]] || die 2 "with-lock requires :: and a command"
+      [[ ${1:-} == :: && $# -ge 2 && -n ${2} ]] || usage_error "with-lock requires :: and a command"
       borg_args+=(-- "$@")
       ;;
-    *) usage 1>&2
-       die 1
-       ;;
+    *) usage_error "Unknown command" ;;
   esac
 
-  local start_time end_time borg_version start_seconds=${SECONDS} status=0
+  local start_time end_time start_seconds=${SECONDS} status=0
   start_time="$(date)"
-  borg_version="$(borg --version </dev/null)" || true
   borg "${borg_args[@]}" || status=$?
   end_time="$(date)"
   write_summary "${start_time}" "${borg_version}" "${command}" "${end_time}" "$((SECONDS - start_seconds))" "${status}"

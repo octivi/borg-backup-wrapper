@@ -12,8 +12,10 @@ BorgBackup is an excellent archiver offering deduplication, compression, and enc
 
 ## Requirements
 
-- Bash 4.4 or newer.
-- `borg` installed and available in `PATH`.
+- GNU/Linux with Bash 4.4 or newer, GNU coreutils (`chmod`, `date`, `dirname`, `ln`, `mkdir`,
+  `mktemp`, `rm`, `stat`), `sed` and `/proc/self/fd` for private log descriptors.
+- Borg 1.x installed and available in `PATH`. The test suite uses Borg 1.4.5. The wrapper validates
+  the Borg version before operating on a repository.
 - [Octivi Bash Boilerplate (OBB)](https://github.com/octivi/bash-boilerplate) is embedded in the `borg-backup` script, so no separate OBB installation is required.
 
 ## Developer tools
@@ -247,12 +249,48 @@ restore paths beginning with `-`. `create` archives the configured `BORG_PATHS` 
 the command line. Use `-` for stdin content or `--paths-from-stdin` for a list of source paths.
 The wrapper uses the configured repository for all repository operations.
 
-## Configuration arrays and environment
+## Configuration reference
 
-Use Bash arrays for `BORG_PATHS`, `BORG_OPTIONS_CREATE` and `BORG_OPTIONS_PRUNE`.
-A scalar is one argument, including any spaces. The wrapper exports its supported scalar Borg
-settings, including `BORG_RSH`, `BORG_EXIT_CODES` and `TMPDIR`. For other environment settings
-from Borg's documentation, use an explicit `export` in the configuration file.
+Configuration is trusted Bash code, read once per invocation. Selection order is the `-c FILE`
+option, the `BORG_CONFIG_FILE` environment variable, then `/etc/borg-backup.conf`. If the default
+file is absent, configuration can come entirely from the environment. The repository location is
+required.
+
+| Setting | Default or purpose |
+| --- | --- |
+| `BORG_REPO` | Required repository location. |
+| `BORG_CONFIG_FILE` | `/etc/borg-backup.conf` |
+| `BORG_PASSPHRASE`, `BORG_PASSCOMMAND`, `BORG_PASSPHRASE_FD` | Borg's credential sources in precedence order. |
+| `BORG_ENCRYPTION` | `repokey-blake2` for `init`. |
+| `BORG_COMPRESSION` | `lz4` for `create` and `recreate`. |
+| `BORG_ARCHIVE_NAME` | `{now:%Y-%m-%dT%H:%M:%S}` |
+| `BORG_PATHS` | Empty Bash array of create sources. |
+| `BORG_OPTIONS_CREATE` | Empty Bash array of create options. |
+| `BORG_OPTIONS_PRUNE` | Empty Bash array of additional prune options and optional explicit retention rules. |
+| `BORG_OPTIONS_RECREATE` | Empty Bash array of recreate options. |
+| `BORG_KEEP_WITHIN` | Unset. An interval replacing generated periodic rules. |
+| `BORG_KEEP_HOURLY` | 168 hourly backups. |
+| `BORG_KEEP_DAILY` | 30 daily backups. |
+| `BORG_KEEP_WEEKLY` | 52 weekly backups. |
+| `BORG_KEEP_MONTHLY` | 24 monthly backups. |
+| `BORG_KEEP_YEARLY` | 5 yearly backups. |
+| `BORG_BASE_DIR` | Borg's default base directory unless set. |
+| `BORG_CONFIG_DIR` | `$BORG_BASE_DIR/config` if a base is set, otherwise Borg's default. |
+| `BORG_CACHE_DIR` | `$BORG_BASE_DIR/cache` if a base is set, otherwise Borg's default. |
+| `BORG_SECURITY_DIR` | `$BORG_BASE_DIR/security` if a base is set, otherwise Borg's default. |
+| `BORG_KEYS_DIR` | `$BORG_BASE_DIR/keys` if a base is set, otherwise Borg's default. |
+| `BORG_LOG_DIR` | `$BORG_BASE_DIR/logs` if a base is set, otherwise local logging is disabled. |
+| `BORG_LOG_FILE` | Timestamp and command name, within the log directory. |
+
+Borg settings passed through when set in the configuration file include `BORG_KEY_FILE`,
+`BORG_NEW_PASSPHRASE`, `BORG_RSH`, `BORG_REMOTE_PATH`, `BORG_HOSTNAME_IS_UNIQUE`,
+`BORG_LOGGING_CONF`, `BORG_EXIT_CODES`, `BORG_FILES_CACHE_TTL`, `TMPDIR` and the Borg confirmation
+variables for check, recreate, relocated and unencrypted repositories. Automatic confirmation for
+`delete` is rejected. Other Borg environment settings must be explicitly exported from the
+configuration. See [Borg 1.4 usage](https://borgbackup.readthedocs.io/en/1.4.0/usage/general.html).
+
+Use Bash arrays for `BORG_PATHS` and all `BORG_OPTIONS_*` settings. A scalar is one argument,
+including any spaces. Arrays retain spaces and wildcard characters in each argument.
 
 ## Retention rules
 
