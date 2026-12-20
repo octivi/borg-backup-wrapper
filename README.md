@@ -29,35 +29,39 @@ The installed wrapper uses `borg` from `PATH` and has no runtime dependency on m
 
 ## Install
 
+These installation examples download the published release. The remaining
+sections document the current development tree. Downloading and checking the
+checksum from the same release detects download corruption.
+
 ### Manual
 
-Just download
-
 ```bash
-# or https://github.com/octivi/borg-backup-wrapper/releases/latest/download/borg-backup if you always want the latest release
-curl -fsSLO https://github.com/octivi/borg-backup-wrapper/releases/download/v1.1.0/borg-backup \
-  && curl -fsSL https://github.com/octivi/borg-backup-wrapper/releases/download/v1.1.0/borg-backup.sha256 \
-  | sha256sum -c - \
+release_version=1.1.0
+release_url="https://github.com/octivi/borg-backup-wrapper/releases/download/v${release_version}"
+
+curl -fsSLo borg-backup "${release_url}/borg-backup" \
+  && curl -fsSLo borg-backup.sha256 "${release_url}/borg-backup.sha256" \
+  && actual_checksum=$(sha256sum -- borg-backup) \
+  && printf '%s\n' "${actual_checksum}" | cmp -s - borg-backup.sha256 \
   && sudo install -m 0755 borg-backup /usr/local/bin/borg-backup \
-  || { echo "Checksum verification failed; aborting installation." >&2; exit 1; }
+  || { echo "Download or installation failed." >&2; exit 1; }
 ```
 
 ### Ansible
 
-One simple task to install `borg-backup`
-
 ```yaml
-- name: "Install Borg Backup Wrapper"
+- name: 'Install Borg Backup Wrapper'
+  vars:
+    release_version: 1.1.0
+    release_url: 'https://github.com/octivi/borg-backup-wrapper/releases/download/v{{ release_version }}'
   ansible.builtin.get_url:
-    # or https://github.com/octivi/borg-backup-wrapper/releases/latest/download/borg-backup if you always want the latest release
-    url: "https://github.com/octivi/borg-backup-wrapper/releases/download/v1.1.0/borg-backup"
-    dest: "/usr/local/bin/borg-backup"
-    owner: "root"
-    group: "root"
-    mode: "0755"
-    # or https://github.com/octivi/borg-backup-wrapper/releases/latest/download/borg-backup.sha256 if you always want the latest release
-    checksum: "sha256:https://github.com/octivi/borg-backup-wrapper/releases/download/v1.1.0/borg-backup.sha256"
-  register: "__borg_backup_wrapper_download"
+    url: '{{ release_url }}/borg-backup'
+    dest: '/usr/local/bin/borg-backup'
+    owner: 'root'
+    group: 'root'
+    mode: '0755'
+    checksum: 'sha256:{{ release_url }}/borg-backup.sha256'
+  register: '__borg_backup_wrapper_download'
   until: __borg_backup_wrapper_download is succeeded
   retries: 5
   delay: 2
