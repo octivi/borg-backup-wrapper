@@ -1,0 +1,71 @@
+---
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+#
+# Part of BorgBackup Wrapper (https://github.com/octivi/borg-backup-wrapper)
+# Maintained by Octivi's DevOps team (https://octivi.com/devops)
+#
+# Be sure to enable "Allow GitHub Actions to create and approve pull requests" in
+# the repository settings under "Actions" -> "General".
+
+name: Upgrade mise tools & create a PR
+
+'on':
+  schedule:
+    - cron: 0 6 * * 1 # Monday, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: mise-upgrade
+  cancel-in-progress: false
+
+jobs:
+  mise-upgrade:
+    name: Upgrade mise tools
+    runs-on: ubuntu-slim
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install tools using mise
+        uses: jdx/mise-action@v5
+
+      - name: Upgrade mise tools
+        id: upgrade
+        shell: bash
+        run: |
+          mise upgrade --bump --no-global --exclude borg
+          mise upgrade --bump --no-global --pin borg@1.4
+          # Refuse to propose a change outside the supported Borg 1.4.x series.
+          if ! grep -Eq '^borg = "1\.4\.[0-9]+"$' mise.toml; then
+            echo 'Borg must remain pinned to a 1.4.x release.' >&2
+            exit 1
+          fi
+          if git diff --quiet -- mise.toml; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create Pull Request
+        if: steps.upgrade.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: mise-upgrade
+          delete-branch: true
+          commit-message: 'chore: upgrade mise tools'
+          title: Upgrade mise tools
+          body: |
+            Automated upgrade of mise tools. Borg remains in the 1.4.x series.
+          add-paths: mise.toml
+          labels: |
+            automation
+            maintenance

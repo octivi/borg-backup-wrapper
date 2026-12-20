@@ -39,6 +39,15 @@ The full functional suite requires Borg and runs integration tests in private te
 repositories. For mock-based tests alone, use `mise exec -- ./tests/run --unit`. CI runs the full
 suite for branch pushes, pull requests and release workflows.
 
+### Maintenance automation
+
+Dependabot proposes weekly GitHub Actions updates. The weekly mise upgrade workflow proposes changes
+to `mise.toml`, keeping Borg pinned to the latest available patch release in the supported 1.4.x
+series. The annual copyright workflow updates header years. Both maintenance workflows can be
+started manually and require `contents: write` and `pull-requests: write` to open their automated
+pull requests. Enable **Allow GitHub Actions to create and approve pull requests** in the repository
+Actions settings.
+
 ## Install
 
 These installation examples download the published release. The remaining
