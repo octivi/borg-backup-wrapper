@@ -5,6 +5,7 @@
 #
 # Part of BorgBackup Wrapper (https://github.com/octivi/borg-backup-wrapper)
 # Maintained by Octivi's DevOps team (https://octivi.com/devops)
+
 name: Release
 
 'on':
@@ -13,53 +14,92 @@ name: Release
       - v*.*.*
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  tests:
+    name: Tests
+    if: ${{ !github.event.deleted }}
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+
   release:
     name: Create GitHub Release
+    if: ${{ !github.event.deleted }}
+    needs: tests
     runs-on: ubuntu-slim
+    permissions:
+      contents: write
 
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out repository code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate release tag and changelog
+        run: ./scripts/release --check-changelog "${GITHUB_REF_NAME}"
 
       - name: Generate release notes
-        id: release_notes
         uses: octivi/release-notes-from-changelog@v1
         with:
           tag: ${{ github.ref_name }}
           changelog: CHANGELOG.md
           release_notes: release-notes.md
 
-      - name: Generate SHA256 checksum
+      - name: Validate generated release notes
         run: |
-          sha256sum borg-backup > borg-backup.sha256
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "Release notes are missing or empty." >&2
+            exit 1
+          fi
 
-      - name: Append install instructions to release notes
+      - name: Generate SHA256 checksum
+        run: sha256sum -- borg-backup > borg-backup.sha256sum
+
+      - name: Append installation instructions to release notes
         run: |
-          cat <<'EOF' >> "${{ steps.release_notes.outputs.release_notes }}"
+          sed "s/X\.Y\.Z/${GITHUB_REF_NAME#v}/g" <<'INSTALL' >> release-notes.md
 
           ## Install
 
           ```bash
-          # or https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/latest/download/borg-backup if you always want the latest release
-          curl -fsSLO "https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}/borg-backup" \
-            && curl -fsSL "https://github.com/${{ github.event.repository.owner.login }}/${{ github.event.repository.name }}/releases/download/${{ github.ref_name }}/borg-backup.sha256" \
-            | sha256sum -c - \
+          release_version=X.Y.Z
+          release_url="https://github.com/octivi/borg-backup-wrapper/releases/download/v${release_version}"
+
+          curl -fsSLo borg-backup "${release_url}/borg-backup" \
+            && curl -fsSLo borg-backup.sha256sum "${release_url}/borg-backup.sha256sum" \
+            && actual_checksum=$(sha256sum -- borg-backup) \
+            && printf '%s\n' "${actual_checksum}" | cmp -s - borg-backup.sha256sum \
             && sudo install -m 0755 borg-backup /usr/local/bin/borg-backup \
-            || { echo "Checksum verification failed; aborting installation." >&2; exit 1; }
+            || { echo "Download or installation failed." >&2; exit 1; }
           ```
-          EOF
+
+          Checking the checksum downloaded from the same release detects download corruption.
+          INSTALL
+
+      - name: Install Prettier using mise
+        uses: jdx/mise-action@v5
+        with:
+          install_args: prettier
+
+      - name: Format release notes with Prettier
+        run: |
+          prettier --no-config --no-editorconfig \
+            --prose-wrap never --embedded-language-formatting off \
+            --write release-notes.md
+          test -s release-notes.md
 
       - name: Publish release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
-          body_path: ${{ steps.release_notes.outputs.release_notes }}
+          body_path: release-notes.md
           generate_release_notes: false
           files: |
             ./borg-backup
-            ./borg-backup.sha256
+            ./borg-backup.sha256sum
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
