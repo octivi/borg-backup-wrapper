@@ -142,6 +142,47 @@ The destination is required and must be new. The export contains the raw Borg ke
 secure location and store the passphrase separately. This replaces the report produced by the
 optional-path `get-key` command in v1.1.0.
 
+### Recover a key from a v1.1.0 report
+
+Older reports contain both the key and a plaintext passphrase. Treat the entire report as a
+secret. Work in a private directory and retain the original report until recovery is verified.
+Only extract the complete `BORG_KEY` block, bounded by the report's separator line:
+
+```bash
+# Extract the key block from a legacy report.
+(
+  umask 077
+  set -o noclobber
+  awk '
+    /^BORG_KEY [0-9a-f]+$/ && length($2) == 64 && !started {
+      started = 1; key = $0 "\n"; next
+    }
+    started && /^-+$/ && lines { complete = 1; exit }
+    started && /^[A-Za-z0-9+\/=]+$/ { key = key $0 "\n"; lines++; next }
+    started { exit 1 }
+    END { if (!complete) exit 1; printf "%s", key }
+  ' legacy-report.txt > recovered-key.export
+)
+```
+
+Use a separate, empty Borg base directory when verifying recovery. Set `BORG_REPO` to the known
+repository location and use the recovered key or a new `get-key` export. Enter the passphrase
+separately when Borg prompts for it. Verify the passphrase with `borg info`, then restore a known
+file and compare its content before relying on the recovered key.
+
+```bash
+(
+  unset BORG_CONFIG_DIR BORG_CACHE_DIR BORG_SECURITY_DIR BORG_KEYS_DIR BORG_KEY_FILE
+  unset BORG_PASSPHRASE BORG_PASSCOMMAND BORG_PASSPHRASE_FD
+  umask 077
+  BORG_BASE_DIR="$PWD/recovery"
+  export BORG_BASE_DIR
+  mkdir -- "$BORG_BASE_DIR" &&
+    borg key import "$BORG_REPO" recovered-key.export &&
+    borg info "$BORG_REPO"
+)
+```
+
 ## Output and logs
 
 Borg's stdout and stderr are passed through to the caller. Wrapper diagnostics use stderr.
@@ -175,6 +216,7 @@ script reuses the already prepared release commit and annotated tag when present
 
 The `--check-tag` and `--check-changelog` options perform local validation without
 making changes or publishing anything.
+
 
 
 ## Alternatives
