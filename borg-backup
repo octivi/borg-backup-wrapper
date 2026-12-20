@@ -67,12 +67,13 @@
 #/   - BORG_KEYS_DIR - defaults to 'BORG_BASE_DIR/keys' if BORG_BASE_DIR is set
 #/   - BORG_LOG_DIR - defaults to 'BORG_BASE_DIR/logs' if BORG_BASE_DIR is set or empty if BORG_BASE_DIR is not set
 #/   - BORG_LOG_FILE - defaults to '<DATE>-<COMMAND>.log'
-#/   - BORG_KEEP_WITHIN - defaults to 30 days (if set then overwrites other BORG_KEEP_* options)
-#/   - BORG_KEEP_YEARLY - defaults to 5 years
-#/   - BORG_KEEP_MONTHLY - defaults to 24 months (2 years)
-#/   - BORG_KEEP_WEEKLY - defaults to 52 weeks (1 year)
-#/   - BORG_KEEP_DAILY - defaults to 30 days (1 month)
-#/   - BORG_KEEP_HOURLY - defaults to 168 hours (7 days)
+#/   - BORG_KEEP_WITHIN - optional period (e.g. 30d), replaces generated periodic rules
+#/   - BORG_KEEP_YEARLY - defaults to keeping 5 yearly archives
+#/   - BORG_KEEP_MONTHLY - defaults to keeping 24 monthly archives
+#/   - BORG_KEEP_WEEKLY - defaults to keeping 52 weekly archives
+#/   - BORG_KEEP_DAILY - defaults to keeping 30 daily archives
+#/   - BORG_KEEP_HOURLY - defaults to keeping 168 hourly archives
+#/   - Explicit --keep-* prune options replace generated rules; do not combine with BORG_KEEP_*
 #/   - BORG_PATHS - array paths to archive, defaults to () (empty array)
 #/   - and others, see http://borgbackup.readthedocs.io/en/stable/man_intro.html#environment-variables
 
@@ -205,11 +206,30 @@ function write_summary() {
 # Restrict cycle configuration to complete, unambiguous options. A separate value
 # must not be another option; use --option=value for values starting with a dash.
 function validate_cycle_options() {
-  local stage="$1" arg option
+  local stage="$1" arg option capture_prune=false target_seen=false
   shift
+  if [[ ${stage} == prune-cli ]]; then
+    stage=prune
+    capture_prune=true
+  fi
   while (( $# > 0 )); do
     arg="$1"
     shift
+    if ${capture_prune}; then
+      case "${arg}" in
+        ::)
+          if ${target_seen}; then die 2 "Prune accepts only one repository target."; fi
+          target_seen=true
+          continue
+          ;;
+        --)
+          if (( $# == 0 )); then break; fi
+          if ! ${target_seen} && (( $# == 1 )) && [[ $1 == :: ]]; then break; fi
+          die 2 "Prune uses the configured repository."
+          ;;
+        *) wrapper_prune_options+=("${arg}") ;;
+      esac
+    fi
     option="${arg%%=*}"
     case "${stage}:${option}" in
       *:--help|*:-h|*:--dry-run|*:-n)
@@ -238,6 +258,7 @@ function validate_cycle_options() {
           if [[ -z ${1} || ( ${1} == -* && ! ${1} =~ ^-[0-9]+$ ) ]]; then
             die 2 "Invalid separate value in cycle configuration; use --option=value"
           fi
+          if ${capture_prune}; then wrapper_prune_options+=("$1"); fi
           shift
         else
           [[ ${option} == --* && -n ${arg#*=} ]] || die 2 "Invalid attached value in cycle configuration"
@@ -247,6 +268,84 @@ function validate_cycle_options() {
         ;;
     esac
   done
+}
+
+
+# Retention values are checked before any stage of a backup cycle can run.
+function validate_retention_value() {
+  local rule="$1" value="$2"
+  if [[ ${rule} == within ]]; then
+    [[ ${value} =~ ^[0-9]+[Hdwmy]$ ]] || die 2 "Invalid keep-within interval."
+  else
+    [[ ${value} =~ ^[+-]?[0-9]+$ ]] || die 2 "Invalid retention count for ${rule}."
+  fi
+}
+
+# Register manual rules while preserving the original arguments for Borg.
+function register_retention_rules() {
+  local arg option value rule
+  while (( $# > 0 )); do
+    arg="$1"
+    shift
+    case "${arg}" in
+      --keep-*=*) option="${arg%%=*}"; value="${arg#*=}" ;;
+      --keep-*|-H|-d|-w|-m|-y)
+        option="${arg}"
+        (( $# > 0 )) || die 2 "Missing manual retention value."
+        value="$1"
+        shift
+        ;;
+      *) continue ;;
+    esac
+    case "${option}" in
+      --keep-last|--keep-secondly) rule=secondly ;;
+      -H|--keep-hourly) rule=hourly ;;
+      -d|--keep-daily) rule=daily ;;
+      -w|--keep-weekly) rule=weekly ;;
+      -m|--keep-monthly) rule=monthly ;;
+      -y|--keep-yearly) rule=yearly ;;
+      --keep-within|--keep-minutely|--keep-13weekly|--keep-3monthly) rule="${option#--keep-}" ;;
+      *) die 2 "Unknown retention option." ;;
+    esac
+    validate_retention_value "${rule}" "${value}"
+    [[ ! -v retention_seen[${rule}] ]] || die 2 "Duplicate retention rule: ${rule}."
+    retention_seen["${rule}"]="${value}"
+  done
+}
+
+function prepare_retention() {
+  local -A retention_seen=()
+  local explicit=false setting rule
+  BORG_OPTIONS_PRUNE=("${BORG_OPTIONS_PRUNE[@]}")
+  register_retention_rules "${BORG_OPTIONS_PRUNE[@]}"
+  register_retention_rules "$@"
+  if [[ -v retention_seen[13weekly] && -v retention_seen[3monthly] ]]; then
+    die 2 "Quarterly retention strategies are mutually exclusive."
+  fi
+  for setting in BORG_KEEP_WITHIN BORG_KEEP_HOURLY BORG_KEEP_DAILY BORG_KEEP_WEEKLY BORG_KEEP_MONTHLY BORG_KEEP_YEARLY; do
+    if [[ -v ${setting} ]]; then
+      explicit=true
+      rule="${setting#BORG_KEEP_}"
+      validate_retention_value "${rule,,}" "${!setting}"
+    fi
+  done
+  if (( ${#retention_seen[@]} > 0 )); then
+    if ${explicit}; then
+      die 2 "Manual retention options conflict with explicit BORG_KEEP_* settings."
+    fi
+    return 0
+  fi
+  if [[ -v BORG_KEEP_WITHIN ]]; then
+    BORG_OPTIONS_PRUNE+=("--keep-within=${BORG_KEEP_WITHIN}")
+  else
+    BORG_OPTIONS_PRUNE+=(
+      "--keep-hourly=${BORG_KEEP_HOURLY-168}"
+      "--keep-daily=${BORG_KEEP_DAILY-30}"
+      "--keep-weekly=${BORG_KEEP_WEEKLY-52}"
+      "--keep-monthly=${BORG_KEEP_MONTHLY-24}"
+      "--keep-yearly=${BORG_KEEP_YEARLY-5}"
+    )
+  fi
 }
 
 
@@ -311,11 +410,17 @@ function main() {
       die 2 "Empty directory setting: ${wrapper_var}"
     fi
   done
+  local -a wrapper_prune_options=()
   if ${wrapper_cycle}; then
     if [[ ${wrapper_stages[0]} == create ]]; then
       validate_cycle_options create "${BORG_OPTIONS_CREATE[@]}"
     fi
     validate_cycle_options prune "${BORG_OPTIONS_PRUNE[@]}"
+    prepare_retention
+  elif [[ ${wrapper_command} == prune ]]; then
+    validate_cycle_options prune "${BORG_OPTIONS_PRUNE[@]}"
+    validate_cycle_options prune-cli "${wrapper_args[@]}"
+    prepare_retention "${wrapper_prune_options[@]}"
   fi
   local log_fd=''
   if [[ ${wrapper_command} != get-key ]]; then prepare_log "${wrapper_command}"; fi
@@ -328,6 +433,8 @@ function main() {
         *) die 2 "Unknown cycle stage" ;;
       esac
     done
+  elif [[ ${wrapper_command} == prune ]]; then
+    run_stage prune false false "${wrapper_prune_options[@]}"
   else
     run_stage "${wrapper_command}" false false "${wrapper_args[@]}"
   fi
@@ -357,21 +464,6 @@ if [[ -v BORG_BASE_DIR ]]; then
   BORG_KEYS_DIR="${BORG_KEYS_DIR:-${BORG_BASE_DIR}/keys}"
 fi
 
-BORG_OPTIONS_PRUNE=("${BORG_OPTIONS_PRUNE[@]}")
-if [[ -v BORG_KEEP_WITHIN ]]; then
-  BORG_OPTIONS_PRUNE+=("--keep-within=${BORG_KEEP_WITHIN}")
-else
-  BORG_KEEP_YEARLY="${BORG_KEEP_YEARLY:-5}"
-  BORG_KEEP_MONTHLY="${BORG_KEEP_MONTHLY:-24}"
-  BORG_KEEP_WEEKLY="${BORG_KEEP_WEEKLY:-52}"
-  BORG_KEEP_DAILY="${BORG_KEEP_DAILY:-30}"
-  BORG_KEEP_HOURLY="${BORG_KEEP_HOURLY:-168}"
-  BORG_OPTIONS_PRUNE+=("--keep-hourly=${BORG_KEEP_HOURLY}")
-  BORG_OPTIONS_PRUNE+=("--keep-daily=${BORG_KEEP_DAILY}")
-  BORG_OPTIONS_PRUNE+=("--keep-weekly=${BORG_KEEP_WEEKLY}")
-  BORG_OPTIONS_PRUNE+=("--keep-monthly=${BORG_KEEP_MONTHLY}")
-  BORG_OPTIONS_PRUNE+=("--keep-yearly=${BORG_KEEP_YEARLY}")
-fi
 # Export the supported scalar Borg settings. Arrays remain in the wrapper.
 local borg_var
 for borg_var in BORG_REPO BORG_PASSPHRASE BORG_PASSCOMMAND BORG_PASSPHRASE_FD BORG_NEW_PASSPHRASE \
@@ -387,7 +479,7 @@ done
 local -a options=() operands=()
 local arg paths_only=false
 case "${COMMAND}" in
-  get-key|delete|recreate|with-lock) ;;
+  get-key|delete|prune|recreate|with-lock) ;;
   *)
     if ${stage_cycle}; then
       operands=("$@")
@@ -502,14 +594,8 @@ case "${COMMAND}" in
     if [[ ${COMMAND} == extract ]]; then BORG+=("${operands[@]:1}"); fi
     ;;
   prune)
-    if (( ${#operands[@]} > 1 )) || [[ ${operands[0]:-::} != :: ]]; then
-      die 2 "Prune uses the configured repository"
-    fi
-    if ! ${stage_cycle}; then
-      validate_cycle_options prune "${BORG_OPTIONS_PRUNE[@]}"
-    fi
-    BORG=(prune --show-rc --list --verbose "${BORG_OPTIONS_PRUNE[@]}" "${options[@]}")
-    for arg in "${BORG_OPTIONS_PRUNE[@]}" "${options[@]}"; do
+    BORG=(prune --show-rc --list --verbose "${BORG_OPTIONS_PRUNE[@]}" "$@")
+    for arg in "${BORG_OPTIONS_PRUNE[@]}" "$@"; do
       case "${arg}" in
         -n|--dry-run) stage_dry_run=true ;;
         *) ;;

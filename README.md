@@ -254,6 +254,31 @@ A scalar is one argument, including any spaces. The wrapper exports its supporte
 settings, including `BORG_RSH`, `BORG_EXIT_CODES` and `TMPDIR`. For other environment settings
 from Borg's documentation, use an explicit `export` in the configuration file.
 
+## Retention rules
+
+For operations containing `prune`, the wrapper generates these rules when no explicit rules are
+provided:
+
+| Setting             | Default |
+| ------------------- | ------- |
+| `BORG_KEEP_HOURLY`  | 168     |
+| `BORG_KEEP_DAILY`   | 30      |
+| `BORG_KEEP_WEEKLY`  | 52      |
+| `BORG_KEEP_MONTHLY` | 24      |
+| `BORG_KEEP_YEARLY`  | 5       |
+
+These rules count archives selected across the corresponding time buckets. For example,
+`BORG_KEEP_DAILY=7` keeps daily archives from up to seven days with backups.
+Setting `BORG_KEEP_WITHIN=30d` replaces all generated rules and keeps every archive created within
+the last 30 days. This period has no default. An explicit count of zero disables that rule.
+
+To provide your own rules, put `--keep-*` options in `BORG_OPTIONS_PRUNE` or on the command line
+for a standalone `prune`. Only those rules are sent to Borg in this mode. Full long options
+accept `--keep-daily=7` or `--keep-daily 7`; short aliases take a separate value. Remove explicit
+`BORG_KEEP_*` settings when supplying manual rules. Conflicting, duplicate and empty rules are
+rejected before the backup cycle starts. Older versions added the generated defaults to manual
+rules; review the new behavior with `prune --dry-run`.
+
 ## Output and logs
 
 Borg's stdout and stderr are passed through to the caller. Wrapper diagnostics use stderr.
