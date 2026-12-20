@@ -36,7 +36,7 @@ mise exec -- ./tests/run
 ```
 
 The full functional suite requires Borg and runs integration tests in private temporary local
-repositories. For mock-based tests alone, use `mise exec -- ./tests/run --unit`. CI runs the full
+repositories. Terminal tests use `script` from util-linux. For mock-based tests alone, use `mise exec -- ./tests/run --unit`. CI runs the full
 suite for branch pushes, pull requests and release workflows.
 
 ### Maintenance automation
@@ -129,6 +129,14 @@ Initialize a repository, then run a normal backup cycle:
 sudo borg-backup -c /etc/borg-backup.conf init
 sudo borg-backup -c /etc/borg-backup.conf create+prune+check
 ```
+
+## Progress output
+
+`compact`, `check` and `extract` show progress automatically when standard error
+is a terminal. Redirected and scheduled commands omit automatic progress. Use
+Borg's `--progress` (`-p`) to enable it explicitly, or `--warning`, `--error`
+or `--critical` to suppress the default progress display. The wrapper preserves
+Borg's diagnostics and exit code.
 
 ## Backup cycles
 

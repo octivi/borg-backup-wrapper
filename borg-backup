@@ -407,6 +407,21 @@ case "${COMMAND}" in
     ;;
 esac
 
+# Only default to progress on a terminal. Explicit progress and log levels
+# remain in Borg's options; the last explicit log level controls the default.
+local -a progress_options=()
+if [[ -t 2 ]]; then
+  progress_options=(--progress)
+  for arg in "${options[@]}"; do
+    case "${arg}" in
+      --progress|-p) progress_options=(); break ;;
+      --critical|--error|--warning) progress_options=() ;;
+      --debug|--info|-v|--verbose) progress_options=(--progress) ;;
+      *) ;;
+    esac
+  done
+fi
+
 case "${COMMAND}" in
   break-lock|compact|check|init)
     if (( ${#operands[@]} > 1 )) || [[ ${operands[0]:-::} != :: ]]; then
@@ -414,7 +429,7 @@ case "${COMMAND}" in
     fi
     BORG=("${COMMAND}" --show-rc)
     case "${COMMAND}" in
-      compact|check) BORG+=(--verbose --progress) ;;
+      compact|check) BORG+=(--verbose "${progress_options[@]}") ;;
       init) BORG+=("--encryption=${BORG_ENCRYPTION}") ;;
       *) ;;
     esac
@@ -482,7 +497,7 @@ case "${COMMAND}" in
       die 2 "Expected at most one archive name"
     fi
     BORG=("${COMMAND}" --show-rc)
-    if [[ ${COMMAND} == extract ]]; then BORG+=(--list --sparse --progress); fi
+    if [[ ${COMMAND} == extract ]]; then BORG+=(--list --sparse "${progress_options[@]}"); fi
     BORG+=("${options[@]}" -- "${target}")
     if [[ ${COMMAND} == extract ]]; then BORG+=("${operands[@]:1}"); fi
     ;;
