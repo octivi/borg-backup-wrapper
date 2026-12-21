@@ -12,6 +12,12 @@ test_recreate_scope() {
   assert_status 2
   run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" recreate 'other::A'
   assert_status 2
+  local invalid
+  for invalid in $'A\n' $'\n' $'::\n' $'A\n\n' $'A\r' $'A\nB'; do
+    run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" recreate --dry-run "${invalid}"
+    assert_status 2
+    [[ ! -e ${TEST_DIR}/calls/order ]]
+  done
   [[ ! -e ${TEST_DIR}/calls/order ]]
 
   printf '%s\n' 'BORG_OPTIONS_RECREATE=("--exclude=history with space")' >> "${CONFIG}"

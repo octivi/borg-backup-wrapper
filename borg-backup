@@ -23,7 +23,7 @@
 #/   -n, --dry-run simulates create and prune. Check runs normally.
 #/   Only create accepts source paths. Cycles stop at the first nonzero status, including warnings.
 #/
-#/ Use ARCHIVE or ::ARCHIVE for an archive name. Use --option=value for options with
+#/ Use ARCHIVE or ::ARCHIVE for an archive name without CR or LF. Use --option=value for options with
 #/ values and -- before paths starting with a dash. Prune covers all archives unless
 #/ you set a filter, for example --glob-archives in BORG_OPTIONS_PRUNE.
 #/
@@ -82,10 +82,10 @@ function get_key() (
 # Normalize an explicit archive name within the configured repository.
 function archive_target() {
   local name="${1#::}"
-  if [[ -z ${name} || ${name} == *::* || ${name} == *[{}]* || ${name} == */* || ${name} == -* ]]; then
+  if [[ -z ${name} || ${name} == *::* || ${name} == *[{}]* || ${name} == */* || ${name} == -* || ${name} == *$'\n'* || ${name} == *$'\r'* ]]; then
     usage_error "Invalid archive name"
   fi
-  printf '::%s' "${name}"
+  printf -v "$2" '::%s' "${name}"
 }
 
 # Resolve the selected configuration without searching PATH for bare filenames.
@@ -96,10 +96,11 @@ function config_path() {
   fi
   if [[ ${path} != */* ]]; then path="./${path}"; fi
   if [[ ! -e ${path} && ! -L ${path} && ${explicit} == false ]]; then
+    printf -v "$3" '%s' ''
     return 0
   fi
   [[ -f ${path} && -r ${path} ]] || usage_error "Configuration must be a readable regular file"
-  printf '%s' "${path}"
+  printf -v "$3" '%s' "${path}"
 }
 
 # Open the private append-only log descriptor for the whole invocation.
@@ -405,7 +406,7 @@ function main() {
     parse_cycle_arguments "${wrapper_stages[0]}" "${wrapper_args[@]}"
   fi
   type -P borg > /dev/null || usage_error "Cannot find 'borg'. Install from https://github.com/borgbackup/borg/releases"
-  wrapper_config="$(set -e; config_path "${wrapper_config}" "${wrapper_explicit}")"
+  config_path "${wrapper_config}" "${wrapper_explicit}" wrapper_config
   if [[ -n ${wrapper_config} ]]; then
     # Source in main so declared variables and arrays remain in scope for every stage.
     trap 'die $? "Configuration execution failed. See --help."' ERR
@@ -548,7 +549,7 @@ function run_stage() (
           -*) usage_error "Unsupported delete option" ;;
           *)
             [[ -z ${target} ]] || usage_error "Delete requires exactly one archive"
-            target="$(set -e; archive_target "${arg}")"
+            archive_target "${arg}" target
             ;;
         esac
       done
@@ -561,7 +562,7 @@ function run_stage() (
       local target=::
       if (( ${#operands[@]} > 0 )); then
         if [[ ${operands[0]} != :: || ${command} == extract ]]; then
-          target="$(set -e; archive_target "${operands[0]}")"
+          archive_target "${operands[0]}" target
         fi
       elif [[ ${command} == extract ]]; then
         usage_error "Extract requires an archive"
@@ -615,7 +616,7 @@ function run_stage() (
           if [[ ${arg} == :: ]]; then
             target=::
           else
-            target="$(set -e; archive_target "${arg}")"
+            archive_target "${arg}" target
           fi
         else
           paths+=("${arg}")

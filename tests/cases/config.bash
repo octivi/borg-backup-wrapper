@@ -55,3 +55,19 @@ test_default_config() {
   assert_status 2
 }
 run_test test_default_config
+
+test_config_trailing_newlines() {
+  setup_mock
+  local exact="${CONFIG}"$'\n\n'
+  cp -- "${CONFIG}" "${exact}"
+  printf 'touch %q\n' "${TEST_DIR}/wrong" >> "${CONFIG}"
+  printf 'touch %q\n' "${TEST_DIR}/right" >> "${exact}"
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${exact}" list
+  assert_status 0
+  [[ -e ${TEST_DIR}/right && ! -e ${TEST_DIR}/wrong ]]
+  rm -- "${TEST_DIR}/right"
+  run_capture "${TEST_ENV[@]}" BORG_CONFIG_FILE="${exact}" "${WRAPPER}" list
+  assert_status 0
+  [[ -e ${TEST_DIR}/right && ! -e ${TEST_DIR}/wrong ]]
+}
+run_test test_config_trailing_newlines

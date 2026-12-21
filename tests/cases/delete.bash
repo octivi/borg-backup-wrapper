@@ -16,6 +16,12 @@ test_delete_scope() {
   assert_status 2
   run_capture "${TEST_ENV[@]}" BORG_DELETE_I_KNOW_WHAT_I_AM_DOING=YES "${WRAPPER}" -c "${CONFIG}" delete A
   assert_status 2
+  local invalid
+  for invalid in $'A\n' $'\n' $'::\n' $'A\n\n' $'A\r' $'A\nB'; do
+    run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" delete --dry-run "${invalid}"
+    assert_status 2
+    [[ ! -e ${TEST_DIR}/calls/order ]]
+  done
   [[ ! -e ${TEST_DIR}/calls/order ]]
   run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" delete --dry-run 'A B'
   assert_status 0

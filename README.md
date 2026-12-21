@@ -276,8 +276,9 @@ file and compare its content before relying on the recovered key.
 ## Command targets and arguments
 
 `list` and `info` without an archive list or describe the configured repository. Use a name or
-`::name` to select an archive. `extract` requires an archive and accepts optional paths and
-patterns. `with-lock :: program argument ...` passes the program's arguments directly to Borg.
+`::name` to select an archive. Archive names containing carriage returns or line feeds are rejected.
+`extract` requires an archive and accepts optional paths and patterns.
+`with-lock :: program argument ...` passes the program's arguments directly to Borg.
 
 Options on the command line that take values use `--option=value`. Place `--` before source or
 restore paths beginning with `-`. `create` archives the configured `BORG_PATHS` followed by paths on
@@ -289,7 +290,7 @@ wrapper uses the configured repository for all repository operations.
 Configuration is trusted Bash code, read once per invocation. Selection order is the `-c FILE`
 option, the `BORG_CONFIG_FILE` environment variable, then `/etc/borg-backup.conf`. If the default
 file is absent, configuration can come entirely from the environment. The repository location is
-required.
+required. The selected configuration path is preserved exactly, including trailing newlines.
 
 | Setting                                                     | Default or purpose                                                                  |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |

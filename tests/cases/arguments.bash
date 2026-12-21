@@ -51,3 +51,16 @@ test_argument_boundaries() {
   assert_equal "${ARGS[-1]}" -file
 }
 run_test test_argument_boundaries
+
+test_invalid_archive_targets() {
+  setup_mock
+  local command invalid
+  for command in extract info list; do
+    for invalid in $'A\n' $'\n' $'::\n' $'A\n\n' $'A\r' $'A\nB'; do
+      run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" "${command}" "${invalid}"
+      assert_status 2
+      [[ ! -e ${TEST_DIR}/calls/order ]]
+    done
+  done
+}
+run_test test_invalid_archive_targets
