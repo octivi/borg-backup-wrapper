@@ -424,6 +424,85 @@ test_retry_after_rejected_push() {
   assert_equal "${actual}" "${before}"
 }
 
+# Execute the actual installation block against local release artifacts.
+# The mock commands reject unexpected URLs and install only inside the test root.
+verify_installation_artifacts() {
+  local root="$1" version="$2" scenario directory
+  mkdir -p -- "${root}/bin" "${root}/artifacts"
+  cp -- borg-backup "${root}/artifacts/borg-backup"
+  (
+    cd -- "${root}/artifacts"
+    sha256sum -- borg-backup > borg-backup.sha256sum
+    sha256sum -c borg-backup.sha256sum
+  )
+  awk '
+    /^### Manual$/ { manual = 1 }
+    manual && /^```bash$/ { code = 1; next }
+    code && /^```$/ { exit }
+    code { print }
+  ' README.md > "${root}/install.bash"
+  [[ -s ${root}/install.bash ]] || fail 'Manual installation block is missing'
+
+  cat > "${root}/bin/curl" <<'MOCK'
+#!/bin/bash
+set -euo pipefail
+[[ $# == 3 && $1 == -fsSLo && $3 == "${RELEASE_URL}/$2" ]]
+case "$2" in
+  borg-backup|borg-backup.sha256sum) cp -- "${ARTIFACT_DIR}/$2" "$2" ;;
+  *) exit 2 ;;
+esac
+MOCK
+  cat > "${root}/bin/sudo" <<'MOCK'
+#!/bin/bash
+set -euo pipefail
+touch -- "${INSTALL_DIR}/called"
+[[ $# == 5 && $1 == install && $2 == -m && $3 == 0755 &&
+   $4 == borg-backup && $5 == /usr/local/bin/borg-backup ]]
+install -m 0755 -- "$4" "${INSTALL_DIR}/borg-backup"
+MOCK
+  chmod +x -- "${root}/bin/curl" "${root}/bin/sudo"
+
+  for scenario in valid tampered missing-checksum wrong-name; do
+    directory="${root}/${scenario}"
+    mkdir -p -- "${directory}"/{artifacts,download,install}
+    cp -- "${root}/artifacts/"{borg-backup,borg-backup.sha256sum} "${directory}/artifacts/"
+    case "${scenario}" in
+      valid) ;;
+      tampered) printf '\n# Changed artifact\n' >> "${directory}/artifacts/borg-backup" ;;
+      missing-checksum) rm -- "${directory}/artifacts/borg-backup.sha256sum" ;;
+      wrong-name) sed -i 's/  borg-backup$/  another-file/' "${directory}/artifacts/borg-backup.sha256sum" ;;
+      *) fail "Unknown installation scenario: ${scenario}" ;;
+    esac
+    (
+      cd -- "${directory}/download"
+      run_capture env -i "HOME=${TEST_DIR}/home" "PATH=${root}/bin:/usr/bin:/bin" LC_ALL=C \
+        "ARTIFACT_DIR=${directory}/artifacts" "INSTALL_DIR=${directory}/install" \
+        "RELEASE_URL=https://github.com/octivi/borg-backup-wrapper/releases/download/v${version}" \
+        /bin/bash "${root}/install.bash"
+      if [[ ${scenario} == valid ]]; then
+        assert_status 0
+        [[ -f ${directory}/install/called && -x ${directory}/install/borg-backup ]]
+        cmp -- "${directory}/install/borg-backup" "${root}/artifacts/borg-backup"
+        run_capture env -i "HOME=${TEST_DIR}/home" PATH=/usr/bin:/bin LC_ALL=C \
+          "${directory}/install/borg-backup" -h
+        assert_status 0
+        assert_contains "${TEST_DIR}/stderr" 'Usage:'
+      else
+        assert_status 1
+        [[ ! -e ${directory}/install/called && ! -e ${directory}/install/borg-backup ]] ||
+          fail "Installation ran for ${scenario} artifacts"
+      fi
+    )
+  done
+}
+
+test_release_installation_artifacts() {
+  local root="${TEST_DIR}"
+  prepare_release_fixture "${root}"
+  assert_release_published "${root}"
+  verify_installation_artifacts "${root}/installation" 1.2.3
+}
+
 run_test test_stable_release_tags
 run_test test_invalid_release_changelogs
 run_test test_valid_release_changelog
@@ -434,3 +513,4 @@ run_test test_retry_after_formatting_release_files
 run_test test_retry_after_failed_tag
 run_test test_existing_tag_validation
 run_test test_retry_after_rejected_push
+run_test test_release_installation_artifacts
