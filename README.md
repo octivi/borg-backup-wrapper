@@ -456,8 +456,9 @@ upgrading to the next release.
 - **Archive targets.** `list` and `info` without a name use the configured repository. Supply a name
   or `::name` for an archive. `extract` requires an archive.
 
-Before publishing the new major version, review the supported versions table in
-[SECURITY.md](SECURITY.md) and decide how long the v1.x series will receive security fixes.
+The wrapper v2.x series is the only supported series for security reports and fixes. Support for
+v1.x and earlier versions has ended. For reporting instructions and response targets, see
+[SECURITY.md](SECURITY.md).
 
 ## Releases
 

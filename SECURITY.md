@@ -4,12 +4,17 @@
 
 | Version | Supported |
 | ------- | --------- |
-| v1.x    | Yes       |
+| v2.x    | Yes       |
+| v1.x    | No        |
 | < v1.0  | No        |
+
+These versions refer to BorgBackup Wrapper. Users of earlier versions should follow the
+[migration guide](README.md#migrating-from-v110) and upgrade to the latest v2.x release.
 
 ## Reporting a Vulnerability
 
-Please do not open public issues for security vulnerabilities.
+We accept security reports for BorgBackup Wrapper v2.x only. Please do not open public issues for
+security vulnerabilities.
 
 Please use
 [GitHub Security Advisories](https://github.com/octivi/borg-backup-wrapper/security/advisories) as
@@ -33,5 +38,4 @@ When reporting, please include as much context as possible:
 
 ## Security Updates
 
-Security fixes are released on the supported major version. Users should upgrade to the latest
-release.
+Security fixes are released exclusively for the 2.x series.
