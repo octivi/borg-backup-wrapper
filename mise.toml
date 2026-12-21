@@ -13,6 +13,33 @@ lockfile = false
 [tools]
 borg = "1.4.5"
 jq = "1.8.2"
+lefthook = "2.3.3"
+node = "26.15.0"
 prettier = "3.10.3"
 shellcheck = "0.12.0"
 yamllint = "1.38.0"
+
+[hooks]
+postinstall = '''
+if [ "${CI:-}" != true ] && [ -e .git ]; then
+  lefthook install
+fi
+'''
+
+[tasks.lint]
+description = "Run all linters"
+enable_tools = ["node", "prettier", "shellcheck", "yamllint"]
+run = [
+  "./tests/test_shell",
+  "./tests/test_yaml",
+  "./tests/test_prettify",
+]
+
+[tasks.test]
+description = "Run functional tests"
+enable_tools = ["borg", "jq", "node", "prettier"]
+run = "./tests/run"
+
+[tasks.check]
+description = "Run all linters and functional tests"
+depends = ["lint", "test"]

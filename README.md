@@ -35,13 +35,16 @@ mise exec -- borg --version
 
 The installed wrapper uses `borg` from `PATH` and has no runtime dependency on mise.
 
-Run the same checks as GitHub Actions before committing changes:
+`mise install` also installs the [Lefthook](https://lefthook.dev/) Git hooks for the repository,
+including linked worktrees. The pre-commit hook runs all linters, and the pre-push hook runs all
+linters and functional tests. Keep `mise` on your `PATH` when running Git.
+
+Run the same checks as GitHub Actions manually:
 
 ```bash
-mise exec -- ./tests/test_shell
-mise exec -- ./tests/test_yaml
-mise exec -- ./tests/test_prettify
-mise exec -- ./tests/run
+mise run lint
+mise run test
+mise run check
 ```
 
 The full functional suite requires Borg and runs integration tests in private temporary local
