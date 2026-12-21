@@ -32,6 +32,15 @@ CONFIG
   assert_contains "${TEST_DIR}/stderr" 'Would prune'
   run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" prune+check -n
   assert_status 0
+  run_capture "${TEST_ENV[@]}" BORG_KEEP_WITHIN=0d "${WRAPPER}" -c "${CONFIG}" create+prune "${source}"
+  assert_status 2
+  after_repo="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}' "${repo}")"
+  assert_equal "${after_repo}" "${before_repo}"
+  printf '%s\n' 'BORG_OPTIONS_PRUNE=(--prefix=A- --glob-archives=A-*)' >> "${CONFIG}"
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" create+prune "${source}"
+  assert_status 2
+  after_repo="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}' "${repo}")"
+  assert_equal "${after_repo}" "${before_repo}"
   printf 'BORG_OPTIONS_PRUNE=(%q)\n' "${other}" >> "${CONFIG}"
   run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" create+prune "${source}"
   assert_status 2

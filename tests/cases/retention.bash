@@ -118,6 +118,47 @@ test_retention_invalid() {
   assert_equal "${ARGS[0]}" list
 }
 
+test_retention_preflight() {
+  setup_mock
+  local -a command=("${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" prune)
+  local value
+  for value in 0d 00H; do
+    run_capture "${TEST_ENV[@]}" BORG_KEEP_WITHIN="${value}" "${WRAPPER}" -c "${CONFIG}" prune
+    assert_status 2
+    run_capture "${command[@]}" --keep-within="${value}"
+    assert_status 2
+    run_capture "${command[@]}" --keep-within "${value}"
+    assert_status 2
+  done
+  run_capture "${command[@]}" --keep-daily=0
+  assert_status 2
+  run_capture "${command[@]}" --keep-daily -0 --keep-weekly=00
+  assert_status 2
+  run_capture "${TEST_ENV[@]}" BORG_KEEP_HOURLY=0 BORG_KEEP_DAILY=0 BORG_KEEP_WEEKLY=0 \
+    BORG_KEEP_MONTHLY=0 BORG_KEEP_YEARLY=0 "${WRAPPER}" -c "${CONFIG}" prune
+  assert_status 2
+  run_capture "${command[@]}" --prefix=A- --glob-archives=A-\*
+  assert_status 2
+  run_capture "${command[@]}" -P A- --prefix A-
+  assert_status 2
+  run_capture "${command[@]}" --glob-archives 'A-*' -a 'A-*'
+  assert_status 2
+
+  printf '%s\n' 'BORG_OPTIONS_PRUNE=(-P A-)' >> "${CONFIG}"
+  run_capture "${command[@]}" -a 'A-*'
+  assert_status 2
+  run_capture "${command[@]}" --prefix=A-
+  assert_status 2
+  [[ ! -e ${TEST_DIR}/calls/order ]]
+  run_capture "${command[@]}" --keep-daily=0 --keep-weekly=-1
+  assert_status 0
+  assert_retention 1 --keep-daily=0 --keep-weekly=-1
+  run_capture "${command[@]}" --keep-within=0001H
+  assert_status 0
+  assert_retention 2 --keep-within=0001H
+}
+run_test test_retention_preflight
+
 run_test test_retention_defaults
 run_test test_retention_manual
 run_test test_retention_aliases

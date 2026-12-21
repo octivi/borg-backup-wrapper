@@ -26,7 +26,8 @@
 #/
 #/ Use ARCHIVE or ::ARCHIVE for an archive name without CR or LF. Use --option=value for options with
 #/ values and -- before paths starting with a dash. Prune covers all archives unless
-#/ you set a filter, for example --glob-archives in BORG_OPTIONS_PRUNE.
+#/ you set one filter, for example --glob-archives in BORG_OPTIONS_PRUNE. Retention
+#/ requires at least one active keep rule and a positive --keep-within interval.
 #/
 #/ Configuration: -c FILE, then BORG_CONFIG_FILE, then /etc/borg-backup.conf.
 #/ BORG_REPO is required. Borg handles passphrases via BORG_PASSPHRASE,
@@ -192,6 +193,15 @@ function validate_stage_options() {
     fi
     option="${arg%%=*}"
     case "${stage}:${option}" in
+      prune:--prefix|prune:-P|prune:--glob-archives|prune:-a)
+        if ${wrapper_prune_filter_seen}; then
+          usage_error "Prune accepts only one archive filter."
+        fi
+        wrapper_prune_filter_seen=true
+        ;;
+      *) ;;
+    esac
+    case "${stage}:${option}" in
       *:--help|*:-h|*:--dry-run|*:-n)
         if ${wrapper_cycle}; then usage_error "Unsupported option in cycle configuration"; fi
         [[ ${arg} == "${option}" ]] || usage_error "Option does not accept a value"
@@ -234,7 +244,7 @@ function validate_stage_options() {
 function validate_retention_value() {
   local rule="$1" value="$2"
   if [[ ${rule} == within ]]; then
-    [[ ${value} =~ ^[0-9]+[Hdwmy]$ ]] || usage_error "Invalid keep-within interval."
+    [[ ${value} =~ ^[0-9]*[1-9][0-9]*[Hdwmy]$ ]] || usage_error "Keep-within requires a positive interval."
   else
     [[ ${value} =~ ^[+-]?[0-9]+$ ]] || usage_error "Invalid retention count for ${rule}."
   fi
@@ -274,7 +284,7 @@ function register_retention_rules() {
 
 function prepare_retention() {
   local -A retention_seen=()
-  local explicit=false setting rule
+  local explicit=false setting rule value
   BORG_OPTIONS_PRUNE=("${BORG_OPTIONS_PRUNE[@]}")
   register_retention_rules "${BORG_OPTIONS_PRUNE[@]}"
   register_retention_rules "$@"
@@ -292,9 +302,7 @@ function prepare_retention() {
     if ${explicit}; then
       usage_error "Manual retention options conflict with explicit BORG_KEEP_* settings."
     fi
-    return 0
-  fi
-  if [[ -v BORG_KEEP_WITHIN ]]; then
+  elif [[ -v BORG_KEEP_WITHIN ]]; then
     BORG_OPTIONS_PRUNE+=("--keep-within=${BORG_KEEP_WITHIN}")
   else
     BORG_OPTIONS_PRUNE+=(
@@ -305,6 +313,13 @@ function prepare_retention() {
       "--keep-yearly=${BORG_KEEP_YEARLY-5}"
     )
   fi
+  if (( ${#retention_seen[@]} == 0 )); then
+    register_retention_rules "${BORG_OPTIONS_PRUNE[@]}"
+  fi
+  for value in "${retention_seen[@]}"; do
+    if [[ ! ${value} =~ ^[+-]?0+$ ]]; then return 0; fi
+  done
+  usage_error "Prune requires at least one active retention rule."
 }
 
 function configure_borg() {
@@ -420,6 +435,7 @@ function main() {
   validate_configuration
   local wrapper_stage
   local -a wrapper_prune_options=()
+  local wrapper_prune_filter_seen=false
   if ${wrapper_cycle} && [[ ${wrapper_stages[0]} == create ]]; then
     validate_stage_options create "${BORG_OPTIONS_CREATE[@]}"
   fi

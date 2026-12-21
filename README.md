@@ -355,7 +355,8 @@ provided:
 These rules count archives selected across the corresponding time buckets. For example,
 `BORG_KEEP_DAILY=7` keeps daily archives from up to seven days with backups. Setting
 `BORG_KEEP_WITHIN=30d` replaces all generated rules and keeps every archive created within the last
-30 days. This period has no default. An explicit count of zero disables that rule.
+30 days. This period has no default and must be positive when set. An explicit count of zero
+disables that periodic rule, and at least one retention rule must remain active.
 
 To provide your own rules, put `--keep-*` options in `BORG_OPTIONS_PRUNE` or on the command line for
 a standalone `prune`. Only those rules are sent to Borg in this mode. Full long options accept
@@ -367,8 +368,9 @@ rules; review the new behavior with `prune --dry-run`.
 ### Retention in a shared repository
 
 By default, `prune` considers every archive in the configured repository. For a shared repository,
-make the archive name and retention filter specific to each backup job. For example, a website
-backup configuration can use the following settings.
+make the archive name and retention filter specific to each backup job. Use at most one filter
+(`--prefix`/`-P` or `--glob-archives`/`-a`) across configuration and command-line options. For
+example, a website backup configuration can use the following settings.
 
 ```bash
 BORG_ARCHIVE_NAME='{hostname}-www-{now:%Y-%m-%dT%H:%M:%S}'

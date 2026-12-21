@@ -127,7 +127,15 @@ test_cycle_preflight() {
     'BORG_OPTIONS_PRUNE=(-- other-repo)' \
     'BORG_OPTIONS_PRUNE=(--keep-daily)' \
     'BORG_OPTIONS_PRUNE=(--keep-daily --help)' \
-    'BORG_OPTIONS_PRUNE=(--unknown)'; do
+    'BORG_OPTIONS_PRUNE=(--unknown)' \
+    'BORG_KEEP_WITHIN=0d' \
+    'BORG_KEEP_WITHIN=00H' \
+    'BORG_OPTIONS_PRUNE=(--keep-daily=0)' \
+    'BORG_OPTIONS_PRUNE=(--keep-within 00H)' \
+    'BORG_OPTIONS_PRUNE=(--prefix=A- --glob-archives=A-*)' \
+    'BORG_OPTIONS_PRUNE=(-P A- -a A-*)' \
+    'BORG_OPTIONS_PRUNE=(--glob-archives=A-* -a A-*)' \
+    'BORG_OPTIONS_PRUNE=(--prefix=A- --prefix A-)'; do
     cp -- "${TEST_DIR}/base-config" "${CONFIG}"
     printf '%s\n' "${settings}" >> "${CONFIG}"
     run_capture "${command[@]}" create+prune+check source
