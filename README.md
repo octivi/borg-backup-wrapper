@@ -181,8 +181,10 @@ The wrapper preserves Borg's diagnostics and exit code.
 ## Backup cycles
 
 Use `create+prune`, `create+prune+check` or `prune+check` to run a sequence of operations on the
-configured repository. A cycle stops at the first nonzero Borg exit code, including warnings. Source
-paths are passed only to `create`. Use `--` before source paths that start with a dash.
+configured repository. A cycle stops at the first nonzero Borg exit code, including warnings, or
+when writing a stage log summary fails. The wrapper restores strict shell settings after sourcing
+configuration. Source paths are passed only to `create`. Use `--` before source paths that start
+with a dash.
 
 ```bash
 borg-backup -c /etc/borg-backup.conf create+prune+check --dry-run /etc

@@ -41,3 +41,29 @@ CONFIG
   assert_equal "${after_other}" "${before_other}"
 }
 run_test test_cycle_simulation
+
+test_cycle_collision() {
+  setup_real
+  cd "${TEST_DIR}" || exit
+  printf 'backup data\n' > source
+  local -a cmd=("${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}")
+  local -a borg_cmd=("${TEST_ENV[@]}" "BORG_REPO=${TEST_DIR}/repo" BORG_PASSPHRASE=test-passphrase borg)
+  "${borg_cmd[@]}" init --encryption=repokey-blake2 > /dev/null 2>&1
+  "${borg_cmd[@]}" create --timestamp 2026-01-01T10:00:00 ::A source > /dev/null 2>&1
+  "${borg_cmd[@]}" create --timestamp 2026-01-01T10:01:00 ::B source > /dev/null 2>&1
+  printf 'set +e\nBORG_ARCHIVE_NAME=B\nBORG_OPTIONS_PRUNE=(--keep-last=1)\n' >> "${CONFIG}"
+  local before after
+  before="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}')"
+  run_capture "${cmd[@]}" create+prune+check source
+  assert_status 2
+  assert_not_contains "${TEST_DIR}/stderr" 'Command: prune'
+  assert_not_contains "${TEST_DIR}/stderr" 'Command: check'
+  after="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}')"
+  assert_equal "${after}" "${before}"
+  printf 'BORG_ARCHIVE_NAME=C\n' >> "${CONFIG}"
+  run_capture "${cmd[@]}" create+prune+check source
+  assert_status 0
+  after="$("${borg_cmd[@]}" list --short)"
+  assert_equal "${after}" C
+}
+run_test test_cycle_collision

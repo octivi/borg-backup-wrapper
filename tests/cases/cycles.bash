@@ -139,22 +139,53 @@ run_test test_cycle_preflight
 
 test_cycle_errors() {
   setup_mock
-  local stage status expected count
-  for stage in create prune check; do
-    case "${stage}" in
-      create) expected=1 ;;
-      prune) expected=2 ;;
-      check) expected=3 ;;
-      *) fail 'Unexpected stage' ;;
-    esac
-    for status in 1 73 100; do
-      rm -f -- "${TEST_DIR}/calls/order"
-      run_capture "${TEST_ENV[@]}" MOCK_FAIL_COMMAND="${stage}" MOCK_STATUS="${status}" \
-        "${WRAPPER}" -c "${CONFIG}" create+prune+check source
-      assert_status "${status}"
-      count="$(wc -l < "${TEST_DIR}/calls/order")"
-      assert_equal "${count}" "${expected}"
+  printf 'set +e\nset +u\nset +o pipefail\n' >> "${CONFIG}"
+  local cycle stage status expected count call
+  local -a stages=() cycle_paths=()
+  for cycle in create+prune create+prune+check prune+check; do
+    IFS=+ read -r -a stages <<< "${cycle}"
+    cycle_paths=()
+    if [[ ${stages[0]} == create ]]; then cycle_paths=(source); fi
+    for expected in "${!stages[@]}"; do
+      stage="${stages[expected]}"
+      for status in 1 2 73; do
+        rm -f -- "${TEST_DIR}/calls/order" "${TEST_DIR}/base/logs/job.log"
+        run_capture "${TEST_ENV[@]}" BORG_LOG_FILE=job.log MOCK_FAIL_COMMAND="${stage}" MOCK_STATUS="${status}" \
+          "${WRAPPER}" -c "${CONFIG}" "${cycle}" "${cycle_paths[@]}"
+        assert_status "${status}"
+        count="$(wc -l < "${TEST_DIR}/calls/order")"
+        assert_equal "${count}" "$((expected + 1))"
+        for (( call=0; call<=expected; call++ )); do
+          mock_args "$((call + 1))"
+          assert_equal "${ARGS[0]}" "${stages[call]}"
+          assert_contains "${TEST_DIR}/base/logs/job.log" "Command: ${stages[call]}"
+        done
+        assert_contains "${TEST_DIR}/stderr" "Exit code: ${status}"
+        assert_contains "${TEST_DIR}/base/logs/job.log" "Exit code: ${status}"
+      done
     done
+    rm -f -- "${TEST_DIR}/calls/order"
+    run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" "${cycle}" "${cycle_paths[@]}"
+    assert_status 0
+    count="$(wc -l < "${TEST_DIR}/calls/order")"
+    assert_equal "${count}" "${#stages[@]}"
   done
 }
 run_test test_cycle_errors
+
+test_cycle_log_failure() {
+  setup_mock
+  printf 'set +e\n' >> "${CONFIG}"
+  mkdir -p -- "${TEST_DIR}/base/logs"
+  dd if=/dev/zero of="${TEST_DIR}/base/logs/full.log" bs=1024 count=1 status=none
+  run_capture "${TEST_ENV[@]}" BORG_LOG_FILE=full.log /bin/bash -c \
+    'trap "" XFSZ; ulimit -f 1; exec "$@"' bash "${WRAPPER}" -c "${CONFIG}" create+prune+check source
+  assert_status 1
+  assert_contains "${TEST_DIR}/stderr" 'Borg succeeded, but writing the log summary failed'
+  local count
+  count="$(wc -l < "${TEST_DIR}/calls/order")"
+  assert_equal "${count}" 1
+  mock_args 1
+  assert_equal "${ARGS[0]}" create
+}
+run_test test_cycle_log_failure

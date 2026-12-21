@@ -21,7 +21,8 @@
 #/
 #/ Cycles: create+prune, create+prune+check, prune+check
 #/   -n, --dry-run simulates create and prune. Check runs normally.
-#/   Only create accepts source paths. Cycles stop at the first nonzero status, including warnings.
+#/   Only create accepts source paths. Cycles stop at the first nonzero status, including warnings
+#/   and log summary failures.
 #/
 #/ Use ARCHIVE or ::ARCHIVE for an archive name without CR or LF. Use --option=value for options with
 #/ values and -- before paths starting with a dash. Prune covers all archives unless
@@ -414,6 +415,8 @@ function main() {
     source "${wrapper_config}"
     trap - ERR
   fi
+  set -o errexit -o nounset -o pipefail
+  IFS=$'\n\t'
   validate_configuration
   local wrapper_stage
   local -a wrapper_prune_options=()
@@ -444,10 +447,12 @@ function main() {
   prepare_log "${wrapper_command}"
   if ${wrapper_cycle}; then
     for wrapper_stage in "${wrapper_stages[@]}"; do
+      # run_stage handles fallible commands explicitly because || suppresses errexit.
+      # shellcheck disable=SC2310
       case "${wrapper_stage}" in
-        create) run_stage create "${wrapper_dry_run}" true "${wrapper_cycle_paths[@]}" ;;
-        prune) run_stage prune "${wrapper_dry_run}" true ;;
-        check) run_stage check false true ;;
+        create) run_stage create "${wrapper_dry_run}" true "${wrapper_cycle_paths[@]}" || return $? ;;
+        prune) run_stage prune "${wrapper_dry_run}" true || return $? ;;
+        check) run_stage check false true || return $? ;;
         *) usage_error "Unknown cycle stage" ;;
       esac
     done
@@ -647,9 +652,12 @@ function run_stage() (
   esac
 
   local start_time end_time start_seconds=${SECONDS} status=0
-  start_time="$(date)"
+  start_time="$(date)" || die $? "Cannot determine stage start time."
   borg "${borg_args[@]}" || status=$?
-  end_time="$(date)"
+  if ! end_time="$(date)"; then
+    if (( status == 0 )); then status=1; fi
+    die "${status}" "Cannot determine stage end time."
+  fi
   write_summary "${start_time}" "${borg_version}" "${command}" "${end_time}" "$((SECONDS - start_seconds))" "${status}"
 )
 
