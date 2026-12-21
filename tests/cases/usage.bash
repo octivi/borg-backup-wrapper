@@ -12,6 +12,7 @@ test_usage_and_version() {
     run_capture "${cmd[@]}" "${flag}"
     assert_status 0
     assert_contains "${TEST_DIR}/stderr" 'Usage:'
+    assert_contains "${TEST_DIR}/stderr" 'Borg 1.x'
     [[ ! -s ${TEST_DIR}/stdout && ! -e ${TEST_DIR}/base/logs ]]
   done
   for flag in -z -c; do
@@ -47,5 +48,12 @@ test_usage_and_version() {
   assert_status 0
   assert_equal "$(<"${TEST_DIR}/calls/versions")" version
   assert_contains "${TEST_DIR}/stderr" 'Borg version: borg 1.4.5'
+  # These mocks exercise version acceptance independently of real Borg compatibility.
+  local version
+  for version in 'borg 1.0.0' 'borg 1.4.5rc1' 'borg 1.4.5+distribution'; do
+    run_capture "${TEST_ENV[@]}" MOCK_VERSION="${version}" "${WRAPPER}" -c "${CONFIG}" list
+    assert_status 0
+    assert_contains "${TEST_DIR}/stderr" "Borg version: ${version}"
+  done
 }
 run_test test_usage_and_version

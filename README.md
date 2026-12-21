@@ -13,10 +13,14 @@ BorgBackup is an excellent archiver offering deduplication, compression, and enc
 
 ## Requirements
 
-- GNU/Linux with Bash 4.4 or newer, GNU coreutils (`chmod`, `date`, `dirname`, `ln`, `mkdir`,
+- GNU/Linux with Bash 4.4 or newer, GNU coreutils (`cat`, `chmod`, `date`, `dirname`, `ln`, `mkdir`,
   `mktemp`, `rm`, `stat`), `sed` and `/proc/self/fd` for private log descriptors.
-- Borg 1.x installed and available in `PATH`. The test suite uses Borg 1.4.5. The wrapper validates
-  the Borg version before operating on a repository.
+- Borg 1.x installed and available in `PATH`. BorgBackup Wrapper 2.0.0 checks that `borg --version`
+  reports a Borg 1.x version in the form `1.MINOR.PATCH`, including recognized version suffixes,
+  before operating on a repository. The development and CI version pinned in
+  [`mise.toml`](mise.toml) is Borg 1.4.5. The functional, local-repository and recovery integration
+  tests for this release were run with Borg 1.4.5. Other accepted Borg releases require independent
+  verification of the options and features used by your jobs.
 - [Octivi Bash Boilerplate (OBB)](https://github.com/octivi/bash-boilerplate) is embedded in the
   `borg-backup` script, so no separate OBB installation is required.
 
@@ -36,6 +40,7 @@ Run the same checks as GitHub Actions before committing changes:
 ```bash
 mise exec -- ./tests/test_shell
 mise exec -- ./tests/test_yaml
+mise exec -- ./tests/test_prettify
 mise exec -- ./tests/run
 ```
 
@@ -55,8 +60,8 @@ Actions settings.
 
 ## Install
 
-These installation examples download the published release. The remaining sections document the
-current development tree. Downloading and checking the checksum from the same release detects
+These installation examples download the published release. The remaining sections document
+BorgBackup Wrapper 2.0.0. Downloading and checking the checksum from the same release detects
 download corruption.
 
 ### Manual
@@ -96,7 +101,7 @@ curl -fsSLo borg-backup "${release_url}/borg-backup" \
 
 ## Quick start
 
-Start in a checkout of the current development tree with Borg installed on `PATH`. Use a fresh shell
+Start in a checkout of the wrapper 2.0.0 source with Borg installed on `PATH`. Use a fresh shell
 without other `BORG_*` settings. The example creates a private local repository using
 [`borg-backup.conf.example`](borg-backup.conf.example), backs up files, and checks a restore. No
 root privileges or SSH server are required.
@@ -430,15 +435,14 @@ Borg also failed, its exit status is preserved.
 
 ## Migrating from v1.1.0
 
-The development tree changes several command-line and configuration contracts. These breaking
-changes require a major version increment under Semantic Versioning. Review existing jobs before
-upgrading to the next release.
+BorgBackup Wrapper 2.0.0 changes several command-line and configuration contracts. Review existing
+backup jobs, installation automation and recovery procedures before upgrading from v1.1.0.
 
 - **Delete.** Specify exactly one archive name or `::name`. Use `--dry-run`, `--list` and
   `--verbose` to inspect the operation. Repository deletion, bulk selectors and `--force` are
   unsupported.
-- **Streams and logs.** Borg consumes stdin directly, and stdout contains its data. Capture stderr
-  separately for diagnostics. Local wrapper logs contain private, appended summaries. Set
+- **Streams and logs.** Borg receives stdin data unchanged, and stdout contains its data. Capture
+  stderr separately for diagnostics. Local wrapper logs contain private, appended summaries. Set
   `BORG_LOG_FILE` to a plain filename within the log directory.
 - **Key export.** `get-key` requires a new destination file. The result is a raw Borg key export
   with mode `0600`. Keep the passphrase separately and use the recovery instructions above for
@@ -447,14 +451,30 @@ upgrading to the next release.
   filters to `BORG_OPTIONS_RECREATE`. Existing `create` exclusions no longer apply.
 - **Retention.** `BORG_KEEP_WITHIN` is optional and replaces the generated period rules when set.
   Manual `--keep-*` rules replace the generated defaults and cannot be mixed with explicit
-  `BORG_KEEP_*` variables. Filter retention to each archive series in a shared repository.
+  `BORG_KEEP_*` variables. Use a positive `--keep-within` interval and at least one active keep
+  rule. Keep at most one archive filter across configuration and CLI, and scope it to each job in a
+  shared repository.
 - **Configuration.** `-c`, `BORG_CONFIG_FILE` and the default configuration are checked in that
-  order. An explicitly selected missing file is an error. Configuration is evaluated once per
-  invocation.
+  order. An explicitly selected missing file is an error. The exact selected path is preserved,
+  including trailing newlines. Configuration is evaluated once per invocation and the wrapper
+  restores strict shell settings afterward.
 - **Cycles.** CLI paths go only to `create`. Use `-n` or `--dry-run` to simulate creation and
-  retention, while `check` runs normally. Any nonzero stage status stops the cycle.
+  retention, while `check` runs normally. Any nonzero stage status or log summary failure stops the
+  cycle. Create cycles require a nonempty `--paths-from-stdin` list. Use standalone `create` for
+  intentional empty archives; stdin supplied as file content via `create -` may still be empty.
 - **Archive targets.** `list` and `info` without a name use the configured repository. Supply a name
-  or `::name` for an archive. `extract` requires an archive.
+  or `::name` for an archive. `extract` requires an archive. Remove carriage returns and line feeds
+  from archive names. Use attached option values and `--` before dash-prefixed paths.
+- **Installation artifacts.** Starting with v2.0.0, the checksum is published as
+  `borg-backup.sha256sum`. Update installation scripts to download
+  `https://github.com/octivi/borg-backup-wrapper/releases/download/v2.0.0/borg-backup.sha256sum` and
+  use that local filename when verifying the checksum. For Ansible, update `release_version` and
+  `checksum` to use `sha256:{{ release_url }}/borg-backup.sha256sum`. The v1.1.0 artifacts use the
+  original `borg-backup.sha256` filename.
+
+Review the archive selection filters for each backup job, run standalone `prune --dry-run` with its
+configuration, and perform a trial restore of the backed-up data before resuming automated
+retention.
 
 The wrapper v2.x series is the only supported series for security reports and fixes. Support for
 v1.x and earlier versions has ended. For reporting instructions and response targets, see
