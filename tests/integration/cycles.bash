@@ -67,3 +67,45 @@ test_cycle_collision() {
   assert_equal "${after}" C
 }
 run_test test_cycle_collision
+
+test_cycle_empty_stdin_paths() {
+  setup_real
+  cd "${TEST_DIR}" || exit
+  printf 'original\0data\377' > 'source file'
+  local -a cmd=("${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}")
+  local -a borg_cmd=("${TEST_ENV[@]}" "BORG_REPO=${TEST_DIR}/repo" BORG_PASSPHRASE=test-passphrase borg)
+  "${borg_cmd[@]}" init --encryption=repokey-blake2 > /dev/null 2>&1
+  "${borg_cmd[@]}" create --timestamp 2026-01-01T10:00:00 ::A 'source file' > /dev/null 2>&1
+  "${borg_cmd[@]}" create --timestamp 2026-01-01T10:01:00 ::B 'source file' > /dev/null 2>&1
+  printf 'BORG_ARCHIVE_NAME=C\nBORG_OPTIONS_CREATE=(--paths-from-stdin)\nBORG_OPTIONS_PRUNE=(--keep-last=1)\n' >> "${CONFIG}"
+  local before after cycle archive
+  before="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}')"
+  for cycle in create+prune create+prune+check; do
+    run_capture "${cmd[@]}" "${cycle}" < /dev/null
+    assert_status 2
+    assert_contains "${TEST_DIR}/stderr" 'Empty source path list'
+    after="$("${borg_cmd[@]}" list --format '{archive} {id}{NL}')"
+    assert_equal "${after}" "${before}"
+  done
+  for archive in A B; do
+    run_capture "${cmd[@]}" extract --stdout "${archive}" 'source file'
+    assert_status 0
+    cmp 'source file' "${TEST_DIR}/stdout"
+  done
+
+  printf 'source file' > "${TEST_DIR}/paths"
+  run_capture "${cmd[@]}" create+prune < "${TEST_DIR}/paths"
+  assert_status 0
+  run_capture "${cmd[@]}" extract --stdout C 'source file'
+  assert_status 0
+  cmp 'source file' "${TEST_DIR}/stdout"
+
+  printf 'BORG_ARCHIVE_NAME=D\n%s\n' 'BORG_OPTIONS_CREATE=(--paths-from-stdin --paths-delimiter "\0")' >> "${CONFIG}"
+  printf 'source file\0' > "${TEST_DIR}/paths"
+  run_capture "${cmd[@]}" create+prune+check < "${TEST_DIR}/paths"
+  assert_status 0
+  run_capture "${cmd[@]}" extract --stdout D 'source file'
+  assert_status 0
+  cmp 'source file' "${TEST_DIR}/stdout"
+}
+run_test test_cycle_empty_stdin_paths

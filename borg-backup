@@ -22,7 +22,7 @@
 #/ Cycles: create+prune, create+prune+check, prune+check
 #/   -n, --dry-run simulates create and prune. Check runs normally.
 #/   Only create accepts source paths. Cycles stop at the first nonzero status, including warnings
-#/   and log summary failures.
+#/   and log summary failures. Cycles reject an empty --paths-from-stdin list.
 #/
 #/ Use ARCHIVE or ::ARCHIVE for an archive name without CR or LF. Use --option=value for options with
 #/ values and -- before paths starting with a dash. Prune covers all archives unless
@@ -463,6 +463,23 @@ function main() {
   fi
 }
 
+# Read only far enough to find a byte outside complete path delimiters.
+# Keep NUL bytes out of shell strings by reading one byte at a time.
+function require_stdin_paths() {
+  local LC_ALL=C byte index=0
+  local -a delimiter_bytes=()
+  while IFS= read -r -d '' -n 1 byte; do
+    delimiter_bytes+=("${byte}")
+  done < <(printf '%b' "$1")
+  (( ${#delimiter_bytes[@]} > 0 )) || usage_error "Invalid source path delimiter"
+  while IFS= read -r -d '' -n 1 byte; do
+    if [[ ${byte} != "${delimiter_bytes[index]}" ]]; then return 0; fi
+    index=$(((index + 1) % ${#delimiter_bytes[@]}))
+  done < "$2"
+  # A partial delimiter at EOF is part of a path.
+  (( index != 0 )) || usage_error "Empty source path list in backup cycle"
+}
+
 function run_stage() (
   local command="$1" stage_dry_run="$2" stage_cycle="$3"
   local -a borg_args=()
@@ -522,9 +539,16 @@ function run_stage() (
       if ! ${stage_cycle}; then
         validate_stage_options create "${BORG_OPTIONS_CREATE[@]}"
       fi
-      local paths_from_stdin=false help_requested=false
+      local paths_from_stdin=false help_requested=false paths_delimiter='\n' delimiter_value=false
       for arg in "${BORG_OPTIONS_CREATE[@]}" "${options[@]}"; do
+        if ${delimiter_value}; then
+          paths_delimiter="${arg}"
+          delimiter_value=false
+          continue
+        fi
         case "${arg}" in
+          --paths-delimiter) delimiter_value=true ;;
+          --paths-delimiter=*) paths_delimiter="${arg#*=}" ;;
           --dry-run|-n) stage_dry_run=true ;;
           --paths-from-stdin) paths_from_stdin=true ;;
           --help|-h) help_requested=true ;;
@@ -533,6 +557,14 @@ function run_stage() (
       done
       if (( ${#operands[@]} + ${#BORG_PATHS[@]} == 0 )) && ! ${paths_from_stdin} && ! ${help_requested}; then
         usage_error "Create requires source paths or --paths-from-stdin"
+      fi
+      if ${stage_cycle} && ${paths_from_stdin}; then
+        local path_list
+        path_list="$(mktemp)" || die $? "Cannot create private source path list."
+        trap 'rm -f -- "${path_list}" || :' EXIT
+        cat > "${path_list}" || die $? "Cannot read source path list."
+        require_stdin_paths "${paths_delimiter}" "${path_list}"
+        exec < "${path_list}" || die $? "Cannot reopen source path list."
       fi
       borg_args=(create --show-rc --compression "${BORG_COMPRESSION}"
         --exclude lost+found --exclude-caches --exclude-if-present .NOBACKUP

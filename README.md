@@ -197,6 +197,14 @@ configurations, use complete long option names, with `--option=value` or a separ
 individual short options with separate values. Combined short options, abbreviated long options,
 help, dry-run options and positional arguments in these arrays are rejected before any stage begins.
 
+When `BORG_OPTIONS_CREATE` contains `--paths-from-stdin`, a create cycle buffers the list in a
+private temporary file and rejects an empty list before creating an archive. Nonempty lists are
+passed to Borg byte for byte, including custom delimiters such as NUL. Standalone `create` can still
+create an empty archive, and `create -` treats stdin as file content, which may be empty. This check
+covers the stdin source list. Verify the output of external path-producing commands and backup
+exclusions separately, since a nonempty source list can still produce an archive with no backed-up
+files.
+
 ## Passphrase sources
 
 Borg handles the passphrase for encrypted repositories. The configuration or environment may set

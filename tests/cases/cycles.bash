@@ -189,3 +189,43 @@ test_cycle_log_failure() {
   assert_equal "${ARGS[0]}" create
 }
 run_test test_cycle_log_failure
+
+test_cycle_stdin_paths() {
+  setup_mock
+  printf 'BORG_OPTIONS_CREATE=(--paths-from-stdin)\n' >> "${CONFIG}"
+  local cycle delimiter call_dir
+  for cycle in create+prune create+prune+check; do
+    for delimiter in newline nul custom; do
+      case "${delimiter}" in
+        newline) printf 'BORG_OPTIONS_CREATE=(--paths-from-stdin)\n' >> "${CONFIG}"; printf '\n\n' > "${TEST_DIR}/empty-list" ;;
+        nul) printf '%s\n' 'BORG_OPTIONS_CREATE=(--paths-from-stdin --paths-delimiter "\0")' >> "${CONFIG}"; printf '\0\0' > "${TEST_DIR}/empty-list" ;;
+        custom) printf '%s\n' 'BORG_OPTIONS_CREATE=(--paths-from-stdin --paths-delimiter=::)' >> "${CONFIG}"; printf '::::' > "${TEST_DIR}/empty-list" ;;
+        *) fail 'Unexpected path delimiter' ;;
+      esac
+      run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" "${cycle}" < /dev/null
+      assert_status 2
+      assert_contains "${TEST_DIR}/stderr" 'Empty source path list'
+      [[ ! -e ${TEST_DIR}/calls/order ]]
+      run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" "${cycle}" < "${TEST_DIR}/empty-list"
+      assert_status 2
+      [[ ! -e ${TEST_DIR}/calls/order ]]
+    done
+  done
+
+  printf '%s\n' 'BORG_OPTIONS_CREATE=(--paths-from-stdin --paths-delimiter="\0")' >> "${CONFIG}"
+  printf 'path with spaces\0path\nwith newline\0last' > "${TEST_DIR}/paths"
+  run_capture "${TEST_ENV[@]}" MOCK_READ_STDIN=create "${WRAPPER}" -c "${CONFIG}" create+prune+check < "${TEST_DIR}/paths"
+  assert_status 0
+  call_dir="$(head -n 1 "${TEST_DIR}/calls/order")"
+  cmp "${TEST_DIR}/paths" "${call_dir}/stdin"
+  mock_args 2
+  assert_equal "${ARGS[0]}" prune
+  mock_args 3
+  assert_equal "${ARGS[0]}" check
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" create < /dev/null
+  assert_status 0
+  printf 'BORG_OPTIONS_CREATE=()\n' >> "${CONFIG}"
+  run_capture "${TEST_ENV[@]}" "${WRAPPER}" -c "${CONFIG}" create+prune - < /dev/null
+  assert_status 0
+}
+run_test test_cycle_stdin_paths
