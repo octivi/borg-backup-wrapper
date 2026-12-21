@@ -67,13 +67,13 @@ download corruption.
 ### Manual
 
 ```bash
-release_version=1.1.0
+release_version=2.0.0
 release_url="https://github.com/octivi/borg-backup-wrapper/releases/download/v${release_version}"
 
 curl -fsSLo borg-backup "${release_url}/borg-backup" \
-  && curl -fsSLo borg-backup.sha256 "${release_url}/borg-backup.sha256" \
+  && curl -fsSLo borg-backup.sha256sum "${release_url}/borg-backup.sha256sum" \
   && actual_checksum=$(sha256sum -- borg-backup) \
-  && printf '%s\n' "${actual_checksum}" | cmp -s - borg-backup.sha256 \
+  && printf '%s\n' "${actual_checksum}" | cmp -s - borg-backup.sha256sum \
   && sudo install -m 0755 borg-backup /usr/local/bin/borg-backup \
   || { echo "Download or installation failed." >&2; exit 1; }
 ```
@@ -83,7 +83,7 @@ curl -fsSLo borg-backup "${release_url}/borg-backup" \
 ```yaml
 - name: "Install Borg Backup Wrapper"
   vars:
-    release_version: 1.1.0
+    release_version: 2.0.0
     release_url:
       "https://github.com/octivi/borg-backup-wrapper/releases/download/v{{ release_version }}"
   ansible.builtin.get_url:
@@ -92,7 +92,7 @@ curl -fsSLo borg-backup "${release_url}/borg-backup" \
     owner: "root"
     group: "root"
     mode: "0755"
-    checksum: "sha256:{{ release_url }}/borg-backup.sha256"
+    checksum: "sha256:{{ release_url }}/borg-backup.sha256sum"
   register: "__borg_backup_wrapper_download"
   until: __borg_backup_wrapper_download is succeeded
   retries: 5

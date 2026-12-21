@@ -45,7 +45,7 @@ See the [migration guide](README.md#migrating-from-v110) before upgrading from v
   [`b90b1de`](https://github.com/octivi/borg-backup-wrapper/commit/b90b1de)) (Marcin Engelmann)
 - Validate the Borg 1.x version before accessing a repository and clarify compatibility and command
   help. ([`d3bf9ee`](https://github.com/octivi/borg-backup-wrapper/commit/d3bf9ee),
-  [`5fdd905`](https://github.com/octivi/borg-backup-wrapper/commit/5fdd905)) (Marcin Engelmann)
+  [`6cfde00`](https://github.com/octivi/borg-backup-wrapper/commit/6cfde00)) (Marcin Engelmann)
 - Prepare and resume release commits and annotated tags, push both atomically, validate the
   changelog and run functional checks before publication.
   ([`65aa1cf`](https://github.com/octivi/borg-backup-wrapper/commit/65aa1cf),
@@ -61,13 +61,13 @@ See the [migration guide](README.md#migrating-from-v110) before upgrading from v
   repositories. ([`faa96b6`](https://github.com/octivi/borg-backup-wrapper/commit/faa96b6),
   [`654df77`](https://github.com/octivi/borg-backup-wrapper/commit/654df77),
   [`58891de`](https://github.com/octivi/borg-backup-wrapper/commit/58891de),
-  [`5fdd905`](https://github.com/octivi/borg-backup-wrapper/commit/5fdd905)) (Marcin Engelmann)
+  [`6cfde00`](https://github.com/octivi/borg-backup-wrapper/commit/6cfde00)) (Marcin Engelmann)
 
 ### Removed
 
 - **Breaking:** End security support for wrapper v1.x and earlier releases. Migrate to v2.x for
   security reports and fixes.
-  ([`43664b4`](https://github.com/octivi/borg-backup-wrapper/commit/43664b4)) (Marcin Engelmann)
+  ([`822456a`](https://github.com/octivi/borg-backup-wrapper/commit/822456a)) (Marcin Engelmann)
 
 ### Fixed
 
