@@ -21,3 +21,11 @@
 .ionide
 
 # End of https://www.toptal.com/developers/gitignore/api/visualstudiocode
+
+/dist/
+/debian/.debhelper/
+/debian/debhelper-build-stamp
+/debian/files
+/debian/borg-backup-wrapper/
+/debian/borg-backup-wrapper.substvars
+/debian/borg-backup-wrapper.debhelper.log

@@ -170,13 +170,14 @@ validate_changelog_changes() {
 
 validate_readme() {
   awk '
+    /^release_tag=v(X\.Y\.Z|[0-9]+\.[0-9]+\.[0-9]+)$/ { deb_tag++ }
     /^release_version=[0-9]+\.[0-9]+\.[0-9]+$/ { shell_version++ }
     /^    release_version: [0-9]+\.[0-9]+\.[0-9]+$/ { ansible_version++ }
     /^  && curl -fsSLo borg-backup\.sha256(sum)? .*\/borg-backup\.sha256(sum)?" / { download++ }
     /^  && printf .* cmp -s - borg-backup\.sha256(sum)? / { verify++ }
     /^    checksum: .*\/borg-backup\.sha256(sum)?/ { ansible_checksum++ }
-    END { exit !(shell_version == 1 && ansible_version == 1 && download == 1 && verify == 1 && ansible_checksum == 1) }
-  ' README.md || fail 1 "README.md must contain both installation examples and their checksums."
+    END { exit !(deb_tag == 1 && shell_version == 1 && ansible_version == 1 && download == 1 && verify == 1 && ansible_checksum == 1) }
+  ' README.md || fail 1 "README.md must contain all installation examples and their checksums."
 }
 
 validate_release_commit() {
@@ -301,7 +302,8 @@ main() {
   local branch_ref='refs/heads/main'
   local release_message="chore: release ${tag}"
   local version="${tag#v}"
-  local readme_update='s/^(release_version=|    release_version: )[0-9]+\.[0-9]+\.[0-9]+$/\1'"${version}"'/
+  local readme_update='s/^release_tag=v([0-9]+\.[0-9]+\.[0-9]+|X\.Y\.Z)$/release_tag='"${tag}"'/
+s/^(release_version=|    release_version: )[0-9]+\.[0-9]+\.[0-9]+$/\1'"${version}"'/
 /^  && curl -fsSLo borg-backup\.sha256 /s/borg-backup\.sha256([ "])/borg-backup.sha256sum\1/g
 /^  && printf .* cmp -s - borg-backup\.sha256 /s/borg-backup\.sha256/borg-backup.sha256sum/
 /^    checksum: /s/borg-backup\.sha256([^[:alnum:]]|$)/borg-backup.sha256sum\1/'

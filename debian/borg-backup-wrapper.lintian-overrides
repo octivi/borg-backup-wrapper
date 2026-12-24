@@ -1,0 +1,4 @@
+# The configuration may contain repository credentials.
+non-standard-file-perm 0600 != 0644 [etc/borg-backup.conf]
+# This upstream package is distributed through GitHub Releases.
+initial-upload-closes-no-bugs [usr/share/doc/borg-backup-wrapper/changelog.Debian.gz:1]

@@ -1,0 +1,44 @@
+.TH BORG-BACKUP 1 "December 2026" "BorgBackup Wrapper" "User Commands"
+.SH NAME
+borg-backup \- manage backups in Borg 1.x repositories
+.SH SYNOPSIS
+.B borg-backup
+.RB [ \-c
+.IR FILE ]
+.I COMMAND
+.RI [ OPTIONS ]
+.RI [ ARGUMENTS ]
+.br
+.B borg-backup
+.RB \-h " | " \-\-help
+.SH DESCRIPTION
+.B borg-backup
+runs Borg commands with repository settings from a trusted Bash file.
+Use
+.B create+prune+check
+to create an archive, apply retention rules and check the repository.
+The cycle stops at the first nonzero exit status, including warnings.
+Run
+.B borg-backup \-\-help
+for the full command list.
+.SH FILES
+.TP
+.I /etc/borg-backup.conf
+Default configuration, readable only by root. Use
+.B \-c
+to override
+.B BORG_CONFIG_FILE
+and the default path. The wrapper sources this file as Bash code.
+.TP
+.I /usr/share/doc/borg-backup-wrapper/examples/borg-backup.conf.example
+Example configuration for a local repository. Copy it to a private directory
+before editing it.
+.SH ENVIRONMENT
+.TP
+.B BORG_REPO
+Required repository path or URL.
+.TP
+.B BORG_PASSPHRASE
+Repository passphrase. See the README for alternative passphrase sources.
+.SH SEE ALSO
+.BR borg (1)

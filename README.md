@@ -15,7 +15,7 @@ BorgBackup is an excellent archiver offering deduplication, compression, and enc
 
 - GNU/Linux with Bash 4.4 or newer, GNU coreutils (`cat`, `chmod`, `date`, `dirname`, `ln`, `mkdir`,
   `mktemp`, `rm`, `stat`), `sed` and `/proc/self/fd` for private log descriptors.
-- Borg 1.x installed and available in `PATH`. BorgBackup Wrapper 2.0.0 checks that `borg --version`
+- Borg 1.x installed and available in `PATH`. BorgBackup Wrapper 2.0.1 checks that `borg --version`
   reports a Borg 1.x version in the form `1.MINOR.PATCH`, including recognized version suffixes,
   before operating on a repository. The development and CI version pinned in
   [`mise.toml`](mise.toml) is Borg 1.4.5. The functional, local-repository and recovery integration
@@ -50,7 +50,9 @@ mise run check
 The full functional suite requires Borg and runs integration tests in private temporary local
 repositories. Terminal tests use `script` from util-linux. For mock-based tests alone, use
 `mise exec -- ./tests/run --unit`. CI runs the full suite for branch pushes, pull requests and
-release workflows.
+release workflows. It also builds the Debian source and binary packages, checks them with Lintian,
+and tests package installation, backup, restore and removal on Debian 12 and 13 and Ubuntu 24.04 and
+26.04 LTS.
 
 ### Maintenance automation
 
@@ -64,8 +66,53 @@ Actions settings.
 ## Install
 
 These installation examples download the published release. The remaining sections document
-BorgBackup Wrapper 2.0.0. Downloading and checking the checksum from the same release detects
+BorgBackup Wrapper 2.0.1. Downloading and checking the checksum from the same release detects
 download corruption.
+
+### Debian package
+
+Releases include an architecture-independent `.deb` package for Debian 12 and 13 and Ubuntu 24.04
+and 26.04 LTS. It uses Borg 1.x supplied by APT.
+
+Choose a release tag that provides a Debian package, download and verify the package, then install
+it using APT.
+
+```sh
+release_tag=vX.Y.Z
+release_url="https://github.com/octivi/borg-backup-wrapper/releases/download/${release_tag}"
+package="borg-backup-wrapper_${release_tag#v}-1_all.deb"
+curl -fsSLO "${release_url}/${package}" \
+  && curl -fsSLO "${release_url}/${package}.sha256sum" \
+  && sha256sum -c "${package}.sha256sum" \
+  && sudo apt install "./${package}"
+```
+
+The package installs `/usr/bin/borg-backup` and a configuration file at `/etc/borg-backup.conf`
+(readable only by root). Edit the configuration with your repository and backup paths. The wrapper
+sources the file as Bash code. See [Configuration reference](#configuration-reference) for all
+settings.
+
+```sh
+sudoedit /etc/borg-backup.conf
+sudo borg-backup list
+```
+
+For an existing repository, verify the archive list before scheduling backups. For a new repository,
+run `sudo borg-backup init` once before the first backup. To run as a regular user, select a trusted
+configuration file with `borg-backup -c FILE` or `BORG_CONFIG_FILE`. Keep it readable only by the
+backup user.
+
+Install a newer `.deb` using the same `apt install` command to upgrade. Local configuration and
+repositories are preserved. `sudo apt remove borg-backup-wrapper` removes the application while
+retaining the configuration. `sudo apt purge borg-backup-wrapper` also removes the packaged
+configuration. Existing repositories are retained in both cases.
+
+#### Migrating from a manual installation
+
+Back up any existing `/etc/borg-backup.conf` before installing the package. Review the changes if
+dpkg prompts you about the file. An earlier installation in `/usr/local/bin/borg-backup` takes
+precedence over `/usr/bin/borg-backup` on a typical `PATH`. Update scheduled jobs and Ansible tasks
+to use the packaged executable and retire the old copy after verifying the installation.
 
 ### Manual
 
@@ -104,7 +151,7 @@ curl -fsSLo borg-backup "${release_url}/borg-backup" \
 
 ## Quick start
 
-Start in a checkout of the wrapper 2.0.0 source with Borg installed on `PATH`. Use a fresh shell
+Start in a checkout of the wrapper 2.0.1 source with Borg installed on `PATH`. Use a fresh shell
 without other `BORG_*` settings. The example creates a private local repository using
 [`borg-backup.conf.example`](borg-backup.conf.example), backs up files, and checks a restore. No
 root privileges or SSH server are required.
@@ -308,7 +355,8 @@ wrapper uses the configured repository for all repository operations.
 Configuration is trusted Bash code, read once per invocation. Selection order is the `-c FILE`
 option, the `BORG_CONFIG_FILE` environment variable, then `/etc/borg-backup.conf`. If the default
 file is absent, configuration can come entirely from the environment. The repository location is
-required. The selected configuration path is preserved exactly, including trailing newlines.
+required. The packaged default is readable only by root. Use `-c FILE` for a private user
+configuration. The selected configuration path is preserved exactly, including trailing newlines.
 
 | Setting                                                     | Default or purpose                                                                  |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -505,6 +553,14 @@ and annotated tag when present.
 
 The `--check-tag` and `--check-changelog` options perform local validation without making changes or
 publishing anything.
+
+The tag push starts the [Release workflow](.github/workflows/release.yml). It runs the
+[Tests workflow](.github/workflows/tests.yml) on the tagged commit and checks the tag and changelog
+using the same rules as the release script, including for tags pushed manually. Verify that it
+creates a [GitHub release](https://github.com/octivi/borg-backup-wrapper/releases) with the prepared
+release notes, `borg-backup`, `borg-backup-wrapper_<version>-1_all.deb`, and a `.sha256sum` file for
+each artifact. The Debian package is built on Debian 13, versioned from the release tag and tested
+on all four supported Debian and Ubuntu releases before publication.
 
 ## Recreate archives
 

@@ -1,0 +1,21 @@
+Source: borg-backup-wrapper
+Section: admin
+Priority: optional
+Maintainer: Marcin Engelmann <mengelmann@octivi.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/octivi/borg-backup-wrapper
+Vcs-Git: https://github.com/octivi/borg-backup-wrapper.git
+Vcs-Browser: https://github.com/octivi/borg-backup-wrapper
+
+Package: borg-backup-wrapper
+Architecture: all
+Depends: ${misc:Depends},
+         bash (>= 4.4),
+         borgbackup (>= 1.0),
+         borgbackup (<< 2~)
+Description: Bash wrapper for BorgBackup
+ Create, prune and check archives in Borg 1.x repositories. Configure
+ backup paths, retention rules and Borg options in a Bash file for
+ each repository.

@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+override_dh_auto_test:
+	bash -n borg-backup
+	bash -n debian/borg-backup.conf
+
+override_dh_auto_install:
+	install -Dm0755 borg-backup debian/borg-backup-wrapper/usr/bin/borg-backup
+	install -Dm0600 debian/borg-backup.conf debian/borg-backup-wrapper/etc/borg-backup.conf
+
+execute_after_dh_fixperms:
+	chmod 0600 debian/borg-backup-wrapper/etc/borg-backup.conf
+
+override_dh_installchangelogs:
+	dh_installchangelogs CHANGELOG.md

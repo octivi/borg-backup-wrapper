@@ -52,3 +52,85 @@ jobs:
 
       - name: Run functional tests
         run: mise run test
+
+  # Build once for package installation tests and publication by the release workflow.
+  debian_package:
+    name: Build Debian package
+    needs: tests
+    runs-on: ubuntu-latest
+    container: debian:13
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install packaging tools
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends \
+            build-essential debhelper devscripts lintian git
+
+      - name: Check out repository code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build source and binary packages
+        env:
+          DEBFULLNAME: Marcin Engelmann
+          DEBEMAIL: mengelmann@octivi.com
+        run: |
+          # Checkout uses a temporary Git config; the mounted workspace has a different owner.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            ./scripts/release --check-tag "$GITHUB_REF_NAME"
+            dch --newversion "${GITHUB_REF_NAME#v}-1" --distribution unstable \
+              "Package upstream release ${GITHUB_REF_NAME}."
+          fi
+          version=$(dpkg-parsechangelog --show-field Version)
+          upstream_version=${version%-*}
+          git archive --format=tar --prefix="borg-backup-wrapper-${upstream_version}/" HEAD -- . ':!debian' \
+            | gzip -n > "../borg-backup-wrapper_${upstream_version}.orig.tar.gz"
+          dpkg-buildpackage -us -uc
+          lintian --fail-on error,warning ../borg-backup-wrapper_*.changes
+          mkdir -p dist/debian
+          cp "../borg-backup-wrapper_${version}_all.deb" dist/debian/
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v7
+        with:
+          name: debian-package
+          path: dist/debian/*.deb
+          if-no-files-found: error
+          overwrite: true
+
+  debian_installation:
+    name: Test Debian package (${{ matrix.image }})
+    needs: debian_package
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [debian:12, debian:13, ubuntu:24.04, ubuntu:26.04]
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download Debian package
+        uses: actions/download-artifact@v8
+        with:
+          name: debian-package
+          path: dist/debian
+
+      - name: Test package installation and removal
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm \
+            --volume "$PWD:/source:ro" --workdir /source \
+            --volume "$PWD/dist/debian:/packages:ro" "$IMAGE" \
+            sh -ec './tests/test_debian_package /packages/borg-backup-wrapper_*_all.deb'

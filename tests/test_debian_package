@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026  IMAGIN sp. z o.o.
+# SPDX-FileContributor: Marcin Engelmann <mengelmann@octivi.com>
+# SPDX-License-Identifier: MIT
+
+set -eu
+test "$#" -eq 1
+package=$(realpath "$1")
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update -qq
+apt-get install -y --no-install-recommends "${package}"
+
+config=/etc/borg-backup.conf
+mode=$(stat -c '%u:%g:%a' "${config}")
+test "${mode}" = 0:0:600
+test -x /usr/bin/borg-backup
+/usr/bin/borg-backup --help
+borg --version
+
+# Exercise the packaged executable and default configuration against a local repository.
+work_dir=$(mktemp -d)
+cd "${work_dir}"
+# Verify that a regular user can select a private configuration.
+user_dir=$(mktemp -d)
+chown nobody "${user_dir}"
+runuser -u nobody -- sh -ec '
+  cd "$1"
+  umask 077
+  printf "BORG_REPO=./repository\n" > backup.conf
+  HOME=$1 BORG_PASSPHRASE=package-test borg-backup -c ./backup.conf init
+' sh "${user_dir}"
+
+mkdir source restore
+printf 'test backup\n' > source/file
+cat >> "${config}" <<EOF
+BORG_REPO="${work_dir}/repository"
+BORG_BASE_DIR="${work_dir}/state"
+BORG_PATHS=('source')
+BORG_ARCHIVE_NAME=package-test
+EOF
+cp "${config}" expected-config
+export BORG_PASSPHRASE=package-test
+borg-backup init
+borg-backup create
+borg-backup check
+dpkg -i "${package}"
+cmp "${config}" expected-config
+mode=$(stat -c '%u:%g:%a' "${config}")
+test "${mode}" = 0:0:600
+cd restore
+borg-backup extract package-test
+cmp ../source/file source/file
+cd ..
+
+apt-get remove -y borg-backup-wrapper
+test ! -e /usr/bin/borg-backup
+cmp "${config}" expected-config
+test -d repository
+
+apt-get purge -y borg-backup-wrapper
+test ! -e "${config}"
+test -d repository

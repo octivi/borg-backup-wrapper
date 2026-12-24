@@ -55,14 +55,42 @@ jobs:
             exit 1
           fi
 
-      - name: Generate SHA256 checksum
-        run: sha256sum -- borg-backup > borg-backup.sha256sum
+      - name: Download Debian package
+        uses: actions/download-artifact@v8
+        with:
+          name: debian-package
+          path: dist/release
+
+      - name: Generate SHA256 checksums
+        id: checksums
+        run: |
+          sha256sum -- borg-backup > borg-backup.sha256sum
+          cd dist/release
+          deb="borg-backup-wrapper_${GITHUB_REF_NAME#v}-1_all.deb"
+          sha256sum "${deb}" > "${deb}.sha256sum"
+          printf 'deb=%s\n' "${deb}" >> "${GITHUB_OUTPUT}"
 
       - name: Append installation instructions to release notes
         run: |
           sed "s/X\.Y\.Z/${GITHUB_REF_NAME#v}/g" <<'INSTALL' >> release-notes.md
 
           ## Install
+
+          On Debian 12/13 and Ubuntu 24.04/26.04 LTS, download and install the Debian package.
+          See the [Debian package instructions](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#debian-package)
+          for configuration and migration.
+
+          ```bash
+          release_url="https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+          tag="${{ github.ref_name }}"
+          package="borg-backup-wrapper_${tag#v}-1_all.deb"
+          curl -fsSLO "${release_url}/${package}" \
+            && curl -fsSLO "${release_url}/${package}.sha256sum" \
+            && sha256sum -c "${package}.sha256sum" \
+            && sudo apt install "./${package}"
+          ```
+
+          To install the standalone script manually, run the following commands.
 
           ```bash
           release_version=X.Y.Z
@@ -100,6 +128,8 @@ jobs:
           files: |
             ./borg-backup
             ./borg-backup.sha256sum
+            ./dist/release/${{ steps.checksums.outputs.deb }}
+            ./dist/release/${{ steps.checksums.outputs.deb }}.sha256sum
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

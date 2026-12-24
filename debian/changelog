@@ -1,0 +1,5 @@
+borg-backup-wrapper (2.0.0-1~git1) UNRELEASED; urgency=medium
+
+  * Initial Debian packaging.
+
+ -- Marcin Engelmann <mengelmann@octivi.com>  Thu, 24 Dec 2026 11:52:00 +0100

@@ -175,7 +175,8 @@ NOTES
   cp -- CHANGELOG.md "${1}/expected-changelog"
   # pipefail also propagates a failed sed.
   # shellcheck disable=SC2312
-  sed -E -e '/^release_version=/s/=.*/=1.2.3/' \
+  sed -E -e '/^release_tag=/s/=.*/=v1.2.3/' \
+    -e '/^release_version=/s/=.*/=1.2.3/' \
     -e '/^    release_version:/s/: .*/: 1.2.3/' \
     -e '/^  && curl -fsSLo borg-backup\.sha256 /s/borg-backup\.sha256/borg-backup.sha256sum/g' \
     -e '/^  && printf .* cmp -s - borg-backup\.sha256 /s/borg-backup\.sha256/borg-backup.sha256sum/' \
@@ -219,6 +220,7 @@ assert_release_published() {
   assert_equal "${actual}" 'chore: release v1.2.3'
   actual=$(set -e; release_env git diff-tree --name-only --no-commit-id -r HEAD -- . ':(exclude)README.md' ':(exclude)CHANGELOG.md')
   assert_equal "${actual}" ''
+  assert_contains README.md 'release_tag=v1.2.3'
   assert_contains README.md 'borg-backup.sha256sum'
   assert_contains README.md 'checksum: "sha256:{{ release_url }}/borg-backup.sha256sum"'
 }
