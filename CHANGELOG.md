@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.1] - 2026-12-24
+
+### Added
+
+- Install BorgBackup Wrapper with APT on Debian 12 and 13 and Ubuntu 24.04 and 26.04 LTS. The
+  package uses the distribution's Borg 1.x and installs a root-only configuration file at
+  `/etc/borg-backup.conf`. See the
+  [Debian package instructions](https://github.com/octivi/borg-backup-wrapper/blob/v2.0.1/README.md#debian-package)
+  before migrating from a manual installation.
+  ([`c1af277`](https://github.com/octivi/borg-backup-wrapper/commit/c1af277b4af07840da5baec843281edcd9843665))
+  (Marcin Engelmann)
+
 ## [2.0.0] - 2026-12-21
 
 See the [migration guide](README.md#migrating-from-v110) before upgrading from v1.1.0.
@@ -126,6 +138,7 @@ See the [migration guide](README.md#migrating-from-v110) before upgrading from v
   [`0d93e76`](https://github.com/octivi/borg-backup-wrapper/commit/0d93e76),
   [`f39c6b9`](https://github.com/octivi/borg-backup-wrapper/commit/f39c6b9)) (Marcin Engelmann)
 
+[2.0.1]: https://github.com/octivi/borg-backup-wrapper/releases/tag/v2.0.1
 [2.0.0]: https://github.com/octivi/borg-backup-wrapper/releases/tag/v2.0.0
 [1.1.0]: https://github.com/octivi/borg-backup-wrapper/releases/tag/v1.1.0
 [1.0.0]: https://github.com/octivi/borg-backup-wrapper/releases/tag/v1.0.0

@@ -78,7 +78,7 @@ Choose a release tag that provides a Debian package, download and verify the pac
 it using APT.
 
 ```sh
-release_tag=vX.Y.Z
+release_tag=v2.0.1
 release_url="https://github.com/octivi/borg-backup-wrapper/releases/download/${release_tag}"
 package="borg-backup-wrapper_${release_tag#v}-1_all.deb"
 curl -fsSLO "${release_url}/${package}" \
@@ -117,7 +117,7 @@ to use the packaged executable and retire the old copy after verifying the insta
 ### Manual
 
 ```bash
-release_version=2.0.0
+release_version=2.0.1
 release_url="https://github.com/octivi/borg-backup-wrapper/releases/download/v${release_version}"
 
 curl -fsSLo borg-backup "${release_url}/borg-backup" \
@@ -133,7 +133,7 @@ curl -fsSLo borg-backup "${release_url}/borg-backup" \
 ```yaml
 - name: "Install Borg Backup Wrapper"
   vars:
-    release_version: 2.0.0
+    release_version: 2.0.1
     release_url:
       "https://github.com/octivi/borg-backup-wrapper/releases/download/v{{ release_version }}"
   ansible.builtin.get_url:
